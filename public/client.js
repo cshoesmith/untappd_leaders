@@ -15,7 +15,7 @@ const state = {
   searchQuery: '',
   searchLoading: false,
   selectedFriendUsername: null,
-  sortBy: 'total',
+  sortBy: 'unique',
   filterText: '',
   compact: false,
   autoScroll: false,
@@ -344,13 +344,13 @@ function renderFriendActionModal(friend) {
   `;
 
   el.friendActionStats.innerHTML = `
-    <div class="stat-box ${state.sortBy === 'total' ? 'stat-box-active' : ''}">
-      <span class="stat-num">${fmtNum(friend.stats?.total)}</span>
-      <span class="stat-lbl">Total</span>
-    </div>
     <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
       <span class="stat-num">${fmtNum(friend.stats?.unique)}</span>
       <span class="stat-lbl">Unique</span>
+    </div>
+    <div class="stat-box ${state.sortBy === 'total' ? 'stat-box-active' : ''}">
+      <span class="stat-num">${fmtNum(friend.stats?.total)}</span>
+      <span class="stat-lbl">Total</span>
     </div>
     <div class="stat-box ${state.sortBy === 'badges' ? 'stat-box-active' : ''}">
       <span class="stat-num">${fmtNum(friend.stats?.badges)}</span>
@@ -384,13 +384,13 @@ function closeFriendActionModal() {
 
 function computeRankedFriends() {
   const sorted = [...state.friends].sort((a, b) => {
-    if (state.sortBy === 'unique') return (b.stats?.unique || 0) - (a.stats?.unique || 0);
+    if (state.sortBy === 'total') return (b.stats?.total || 0) - (a.stats?.total || 0);
     if (state.sortBy === 'badges') return (b.stats?.badges || 0) - (a.stats?.badges || 0);
     if (state.sortBy === 'friends') return (b.stats?.friends || 0) - (a.stats?.friends || 0);
     if (state.sortBy === 'name') {
       return (a.displayName || a.username).localeCompare(b.displayName || b.username);
     }
-    return (b.stats?.total || 0) - (a.stats?.total || 0);
+    return (b.stats?.unique || 0) - (a.stats?.unique || 0);
   });
 
   const q = state.filterText.trim().toLowerCase();
@@ -418,6 +418,7 @@ function renderFriendCard(friend, rank) {
   const badges = friend.stats?.badges || 0;
   const friendCount = friend.stats?.friends || 0;
   const uniquePct = total > 0 ? Math.min(100, Math.round((unique / total) * 100)) : 0;
+  const deltaUnique = friend.lastDelta?.unique || 0;
   const deltaTotal = friend.lastDelta?.total || 0;
 
   const medalClass = rank === 1 ? 'medal-1' : rank === 2 ? 'medal-2' : rank === 3 ? 'medal-3' : '';
@@ -479,14 +480,15 @@ function renderFriendCard(friend, rank) {
 
         <div class="stats-col">
           <div class="stats-strip">
+            <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
+              ${deltaUnique > 0 ? `<span class="delta-badge" title="New unique beers since previous sync">+${fmtNum(deltaUnique)}</span>` : ''}
+              <span class="stat-num">${fmtNum(unique)}</span>
+              <span class="stat-lbl">Unique</span>
+            </div>
             <div class="stat-box ${state.sortBy === 'total' ? 'stat-box-active' : ''}">
               ${deltaTotal > 0 ? `<span class="delta-badge" title="New check-ins since previous sync">+${fmtNum(deltaTotal)}</span>` : ''}
               <span class="stat-num">${fmtNum(total)}</span>
               <span class="stat-lbl">Total</span>
-            </div>
-            <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
-              <span class="stat-num">${fmtNum(unique)}</span>
-              <span class="stat-lbl">Unique</span>
             </div>
             <div class="stat-box ${state.sortBy === 'badges' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(badges)}</span>
@@ -625,8 +627,8 @@ function renderSearchResults({ liveChecked = false } = {}) {
       const statsHtml = r.stats
         ? `
           <div class="search-result-stats">
-            <span class="mini-stat-pill"><strong>${fmtNum(r.stats.total)}</strong> total</span>
-            <span class="mini-stat-pill">${fmtNum(r.stats.unique)} unique</span>
+            <span class="mini-stat-pill"><strong>${fmtNum(r.stats.unique)}</strong> unique</span>
+            <span class="mini-stat-pill">${fmtNum(r.stats.total)} total</span>
           </div>
         `
         : '';
@@ -856,11 +858,14 @@ async function refreshSingleFriend(username, btnEl) {
     ) {
       renderFriendActionModal(updatedFriend);
     }
-    const delta = updatedFriend?.lastDelta?.total || 0;
+    const deltaUnique = updatedFriend?.lastDelta?.unique || 0;
+    const deltaTotal = updatedFriend?.lastDelta?.total || 0;
     showToast(
-      delta > 0
-        ? `${updatedFriend.displayName} updated (+${delta} new check-ins!)`
-        : `${updatedFriend.displayName} is up to date (${fmtNum(updatedFriend.stats?.total)} total)`,
+      deltaUnique > 0
+        ? `${updatedFriend.displayName} updated (+${deltaUnique} new unique!)`
+        : deltaTotal > 0
+          ? `${updatedFriend.displayName} updated (+${deltaTotal} new check-ins!)`
+          : `${updatedFriend.displayName} is up to date (${fmtNum(updatedFriend.stats?.unique)} unique)`,
       'success'
     );
   } catch (err) {
