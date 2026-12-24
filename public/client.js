@@ -14,6 +14,7 @@ const state = {
   searchResults: [],
   searchQuery: '',
   searchLoading: false,
+  selectedFriendUsername: null,
   sortBy: 'total',
   filterText: '',
   compact: false,
@@ -59,6 +60,13 @@ const el = {
   apiClientSecret: document.getElementById('apiClientSecret'),
   fetchApiFriendsBtn: document.getElementById('fetchApiFriendsBtn'),
   apiCandidatesWrap: document.getElementById('apiCandidatesWrap'),
+  friendActionModal: document.getElementById('friendActionModal'),
+  closeFriendActionBtn: document.getElementById('closeFriendActionBtn'),
+  friendActionHeader: document.getElementById('friendActionHeader'),
+  friendActionStats: document.getElementById('friendActionStats'),
+  modalRefreshFriendBtn: document.getElementById('modalRefreshFriendBtn'),
+  modalOpenUntappdBtn: document.getElementById('modalOpenUntappdBtn'),
+  modalDeleteFriendBtn: document.getElementById('modalDeleteFriendBtn'),
   toastStack: document.getElementById('toastStack'),
 };
 
@@ -329,6 +337,64 @@ function closeSearchModal() {
   el.searchModal.classList.add('hidden');
 }
 
+function renderFriendActionModal(friend) {
+  if (!friend) return;
+  const initials = getInitials(friend.displayName, friend.username);
+  const profileUrl = friend.profileUrl || `https://untappd.com/user/${encodeURIComponent(friend.username)}`;
+
+  el.friendActionHeader.innerHTML = `
+    <div class="avatar-frame" style="width:48px;height:48px">
+      ${
+        friend.avatar
+          ? `<img class="avatar-img" style="width:48px;height:48px" src="${escapeHtml(friend.avatar)}" alt="${escapeHtml(friend.displayName)}" />`
+          : `<div class="avatar-fallback" style="width:48px;height:48px;font-size:0.95rem">${escapeHtml(initials)}</div>`
+      }
+      ${friend.flair ? `<img class="avatar-flair" style="width:18px;height:18px" src="${escapeHtml(friend.flair)}" alt="" aria-hidden="true" />` : ''}
+    </div>
+    <div style="min-width:0">
+      <h3 id="friendActionTitle" style="margin:0;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(friend.displayName || friend.username)}</h3>
+      <div class="friend-meta" style="margin-top:2px">
+        <span class="username-link">@${escapeHtml(friend.username)}</span>
+        ${friend.location ? `<span class="location-tag">${escapeHtml(friend.location)}</span>` : ''}
+      </div>
+    </div>
+  `;
+
+  el.friendActionStats.innerHTML = `
+    <div class="stat-box ${state.sortBy === 'total' ? 'stat-box-active' : ''}">
+      <span class="stat-num">${fmtNum(friend.stats?.total)}</span>
+      <span class="stat-lbl">Total</span>
+    </div>
+    <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
+      <span class="stat-num">${fmtNum(friend.stats?.unique)}</span>
+      <span class="stat-lbl">Unique</span>
+    </div>
+    <div class="stat-box ${state.sortBy === 'badges' ? 'stat-box-active' : ''}">
+      <span class="stat-num">${fmtNum(friend.stats?.badges)}</span>
+      <span class="stat-lbl">Badges</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-num">${fmtNum(friend.stats?.friends)}</span>
+      <span class="stat-lbl">Friends</span>
+    </div>
+  `;
+
+  el.modalOpenUntappdBtn.href = profileUrl;
+}
+
+function openFriendActionModal(username) {
+  const friend = state.friends.find((f) => f.username.toLowerCase() === String(username || '').toLowerCase());
+  if (!friend) return;
+  state.selectedFriendUsername = friend.username;
+  renderFriendActionModal(friend);
+  el.friendActionModal.classList.remove('hidden');
+}
+
+function closeFriendActionModal() {
+  state.selectedFriendUsername = null;
+  el.friendActionModal.classList.add('hidden');
+}
+
 function setModalTab(tab) {
   const isWeb = tab === 'web';
   el.tabWebSearch.classList.toggle('active', isWeb);
@@ -441,12 +507,12 @@ function renderFriendCard(friend, rank) {
     : '';
 
   return `
-    <article class="friend-card ${rank === 1 ? 'rank-1' : ''}" data-username="${escapeHtml(friend.username)}">
+    <article class="friend-card ${rank === 1 ? 'rank-1' : ''}" data-username="${escapeHtml(friend.username)}" tabindex="0" role="button" aria-label="Options for ${escapeHtml(friend.displayName || friend.username)}">
       ${friend.coverPhoto ? `<div class="friend-cover-bg" style="background-image:url('${escapeHtml(friend.coverPhoto)}')"></div>` : ''}
       <div class="friend-card-main">
         <div class="rank-badge ${medalClass}" title="Rank #${rank}">#${rank}</div>
 
-        <div class="friend-identity">
+        <div class="friend-identity ${state.sortBy === 'name' ? 'friend-identity-active' : ''}">
           <div class="avatar-frame">
             ${
               friend.avatar
@@ -470,16 +536,16 @@ function renderFriendCard(friend, rank) {
 
         <div class="stats-col">
           <div class="stats-strip">
-            <div class="stat-box stat-box-total">
+            <div class="stat-box ${state.sortBy === 'total' ? 'stat-box-active' : ''}">
               ${deltaTotal > 0 ? `<span class="delta-badge" title="New check-ins since previous sync">+${fmtNum(deltaTotal)}</span>` : ''}
               <span class="stat-num">${fmtNum(total)}</span>
               <span class="stat-lbl">Total</span>
             </div>
-            <div class="stat-box">
+            <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(unique)}</span>
               <span class="stat-lbl">Unique</span>
             </div>
-            <div class="stat-box">
+            <div class="stat-box ${state.sortBy === 'badges' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(badges)}</span>
               <span class="stat-lbl">Badges</span>
             </div>
@@ -492,31 +558,6 @@ function renderFriendCard(friend, rank) {
             <div class="ratio-track"><div class="ratio-fill" style="width:${uniquePct}%"></div></div>
             <span class="ratio-text mono">${uniquePct}% unique</span>
           </div>
-        </div>
-
-        <div class="card-actions">
-          <button class="icon-btn" type="button" data-refresh-user="${escapeHtml(friend.username)}" title="Refresh stats from untappd.com">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-              <path d="M3 3v5h5" />
-              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-              <path d="M16 16h5v5" />
-            </svg>
-          </button>
-          <a class="icon-btn" href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer" title="Open profile on untappd.com">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 3h6v6" />
-              <path d="M10 14 21 3" />
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-            </svg>
-          </a>
-          <button class="icon-btn danger" type="button" data-remove-user="${escapeHtml(friend.username)}" title="Remove from tracker">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" />
-              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
-          </button>
         </div>
       </div>
       ${latestHtml}
@@ -865,6 +906,13 @@ async function refreshSingleFriend(username, btnEl) {
     indexDiscoveredFromProfiles([updatedFriend]);
     state.lastSyncedAt = new Date().toISOString();
     renderRoster();
+    if (
+      state.selectedFriendUsername &&
+      updatedFriend?.username &&
+      state.selectedFriendUsername.toLowerCase() === updatedFriend.username.toLowerCase()
+    ) {
+      renderFriendActionModal(updatedFriend);
+    }
     const delta = updatedFriend?.lastDelta?.total || 0;
     showToast(
       delta > 0
@@ -1002,13 +1050,31 @@ el.tabWebSearch.addEventListener('click', () => setModalTab('web'));
 el.tabApiImport.addEventListener('click', () => setModalTab('api'));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !el.searchModal.classList.contains('hidden')) {
-    closeSearchModal();
+  if (e.key === 'Escape') {
+    if (!el.friendActionModal.classList.contains('hidden')) closeFriendActionModal();
+    else if (!el.searchModal.classList.contains('hidden')) closeSearchModal();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openSearchModal('web');
   }
+});
+
+el.closeFriendActionBtn.addEventListener('click', closeFriendActionModal);
+el.friendActionModal.addEventListener('click', (e) => {
+  if (e.target === el.friendActionModal) closeFriendActionModal();
+});
+
+el.modalRefreshFriendBtn.addEventListener('click', async () => {
+  if (!state.selectedFriendUsername) return;
+  await refreshSingleFriend(state.selectedFriendUsername, el.modalRefreshFriendBtn);
+});
+
+el.modalDeleteFriendBtn.addEventListener('click', async () => {
+  if (!state.selectedFriendUsername) return;
+  const target = state.selectedFriendUsername;
+  closeFriendActionModal();
+  await removeFriend(target);
 });
 
 el.searchForm.addEventListener('submit', (e) => {
@@ -1080,14 +1146,20 @@ el.friendsScrollWindow.addEventListener('mouseleave', () => {
 });
 
 el.friendsScrollWindow.addEventListener('click', (e) => {
-  const refreshBtn = e.target.closest('[data-refresh-user]');
-  if (refreshBtn) {
-    refreshSingleFriend(refreshBtn.dataset.refreshUser, refreshBtn);
-    return;
+  if (e.target.closest('a')) return;
+  const card = e.target.closest('.friend-card[data-username]');
+  if (card) {
+    openFriendActionModal(card.dataset.username);
   }
-  const removeBtn = e.target.closest('[data-remove-user]');
-  if (removeBtn) {
-    removeFriend(removeBtn.dataset.removeUser);
+});
+
+el.friendsScrollWindow.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (e.target.closest('a')) return;
+  const card = e.target.closest('.friend-card[data-username]');
+  if (card) {
+    e.preventDefault();
+    openFriendActionModal(card.dataset.username);
   }
 });
 
