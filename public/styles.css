@@ -917,7 +917,7 @@ body {
 }
 
 .friends-scroll-window {
-  height: clamp(460px, calc(100vh - 320px), 680px);
+  height: clamp(500px, calc(100vh - 220px), 780px);
   overflow-y: auto;
   overflow-x: hidden;
   padding: 18px 22px;
@@ -1938,7 +1938,7 @@ body {
 
   /* Tighter Scrolling Viewport */
   .friends-scroll-window {
-    height: clamp(360px, calc(100dvh - 280px), 620px);
+    height: clamp(420px, calc(100dvh - 190px), 740px);
     padding: 10px 10px;
     gap: 9px;
   }

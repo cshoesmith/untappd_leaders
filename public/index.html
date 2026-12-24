@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -73,31 +73,6 @@
   </header>
 
   <main class="container">
-    <!-- Crew Summary KPI Strip -->
-    <section class="summary-grid" aria-label="Crew statistics overview">
-      <div class="summary-card">
-        <span class="summary-label">Friends Tracked</span>
-        <strong id="kpiFriends" class="summary-value mono">0</strong>
-        <span class="summary-foot">Active roster</span>
-      </div>
-      <div class="summary-card summary-card-accent">
-        <span class="summary-label">Combined Check-ins</span>
-        <strong id="kpiTotalCheckins" class="summary-value mono gold">0</strong>
-        <span class="summary-foot">Total pours logged</span>
-      </div>
-      <div class="summary-card">
-        <span class="summary-label">Combined Unique</span>
-        <strong id="kpiTotalUnique" class="summary-value mono">0</strong>
-        <span id="kpiAvgUnique" class="summary-foot">0 avg per friend</span>
-      </div>
-      <div class="summary-card">
-        <span class="summary-label">Check-in Leader</span>
-        <div id="kpiLeader" class="leader-mini">
-          <span class="leader-placeholder">Add friends to crown #1</span>
-        </div>
-      </div>
-    </section>
-
     <!-- Centerpiece: Scrolling Window of Untappd Member Friends -->
     <section class="roster-window card-surface" aria-label="Tracked Untappd friends scrolling window">
       <div class="roster-toolbar">
@@ -283,6 +258,6 @@
   <!-- Toast Notification Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/client.js?v=6"></script>
+  <script type="module" src="/client.js?v=7"></script>
 </body>
 </html>

@@ -40,11 +40,6 @@ const el = {
   lookupBtn: document.getElementById('lookupBtn'),
   quickAddBtn: document.getElementById('quickAddBtn'),
   lookupPreview: document.getElementById('lookupPreview'),
-  kpiFriends: document.getElementById('kpiFriends'),
-  kpiTotalCheckins: document.getElementById('kpiTotalCheckins'),
-  kpiTotalUnique: document.getElementById('kpiTotalUnique'),
-  kpiAvgUnique: document.getElementById('kpiAvgUnique'),
-  kpiLeader: document.getElementById('kpiLeader'),
   rosterCountPill: document.getElementById('rosterCountPill'),
   lastSyncedLabel: document.getElementById('lastSyncedLabel'),
   filterInput: document.getElementById('filterInput'),
@@ -438,37 +433,6 @@ function computeRankedFriends() {
     });
 }
 
-function renderSummary() {
-  const friends = state.friends;
-  const totalCheckins = friends.reduce((sum, f) => sum + (f.stats?.total || 0), 0);
-  const totalUnique = friends.reduce((sum, f) => sum + (f.stats?.unique || 0), 0);
-  const avgUnique = friends.length ? Math.round(totalUnique / friends.length) : 0;
-
-  el.kpiFriends.textContent = fmtNum(friends.length);
-  el.kpiTotalCheckins.textContent = fmtNum(totalCheckins);
-  el.kpiTotalUnique.textContent = fmtNum(totalUnique);
-  el.kpiAvgUnique.textContent = `${fmtNum(avgUnique)} avg per friend`;
-  el.rosterCountPill.textContent = fmtNum(friends.length);
-
-  if (friends.length === 0) {
-    el.kpiLeader.innerHTML = '<span class="leader-placeholder">Add friends to crown #1</span>';
-    return;
-  }
-
-  const leader = [...friends].sort((a, b) => (b.stats?.total || 0) - (a.stats?.total || 0))[0];
-  const avatarHtml = leader.avatar
-    ? `<img src="${escapeHtml(leader.avatar)}" alt="${escapeHtml(leader.displayName)}" />`
-    : `<div class="avatar-fallback" style="width:34px;height:34px;font-size:0.75rem">${escapeHtml(getInitials(leader.displayName, leader.username))}</div>`;
-
-  el.kpiLeader.innerHTML = `
-    ${avatarHtml}
-    <div class="leader-mini-info">
-      <div class="leader-mini-name">${escapeHtml(leader.displayName || leader.username)}</div>
-      <div class="leader-mini-count mono">${fmtNum(leader.stats?.total)} check-ins</div>
-    </div>
-  `;
-}
-
 function renderFriendCard(friend, rank) {
   const total = friend.stats?.total || 0;
   const unique = friend.stats?.unique || 0;
@@ -566,7 +530,7 @@ function renderFriendCard(friend, rank) {
 }
 
 function renderRoster() {
-  renderSummary();
+  el.rosterCountPill.textContent = fmtNum(state.friends.length);
   el.friendsScrollWindow.classList.toggle('compact', state.compact);
 
   if (state.friends.length === 0) {
