@@ -1941,8 +1941,8 @@ body {
 
   .sort-pill {
     flex: 1;
-    padding: 5px 3px;
-    font-size: 0.67rem;
+    padding: 5px 5px;
+    font-size: 0.71rem;
     text-align: center;
   }
 

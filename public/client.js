@@ -419,9 +419,6 @@ function computeRankedFriends() {
     if (state.sortBy === 'badges') return (b.stats?.badges || 0) - (a.stats?.badges || 0);
     if (state.sortBy === 'friends') return (b.stats?.friends || 0) - (a.stats?.friends || 0);
     if (state.sortBy === 'last') return getCheckinTimestamp(b) - getCheckinTimestamp(a);
-    if (state.sortBy === 'name') {
-      return (a.displayName || a.username).localeCompare(b.displayName || b.username);
-    }
     return (b.stats?.unique || 0) - (a.stats?.unique || 0);
   });
 
@@ -492,7 +489,7 @@ function renderFriendCard(friend, rank) {
       <div class="friend-card-main">
         <div class="rank-badge ${medalClass}" title="Rank #${rank}">#${rank}</div>
 
-        <div class="friend-identity ${state.sortBy === 'name' ? 'friend-identity-active' : ''}">
+        <div class="friend-identity">
           <div class="avatar-frame">
             ${
               friend.avatar
