@@ -368,7 +368,7 @@ function renderFriendActionModal(friend) {
       <span class="stat-num">${fmtNum(friend.stats?.badges)}</span>
       <span class="stat-lbl">Badges</span>
     </div>
-    <div class="stat-box">
+    <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
       <span class="stat-num">${fmtNum(friend.stats?.friends)}</span>
       <span class="stat-lbl">Friends</span>
     </div>
@@ -408,6 +408,7 @@ function computeRankedFriends() {
   const sorted = [...state.friends].sort((a, b) => {
     if (state.sortBy === 'unique') return (b.stats?.unique || 0) - (a.stats?.unique || 0);
     if (state.sortBy === 'badges') return (b.stats?.badges || 0) - (a.stats?.badges || 0);
+    if (state.sortBy === 'friends') return (b.stats?.friends || 0) - (a.stats?.friends || 0);
     if (state.sortBy === 'name') {
       return (a.displayName || a.username).localeCompare(b.displayName || b.username);
     }
@@ -513,7 +514,7 @@ function renderFriendCard(friend, rank) {
               <span class="stat-num">${fmtNum(badges)}</span>
               <span class="stat-lbl">Badges</span>
             </div>
-            <div class="stat-box">
+            <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(friendCount)}</span>
               <span class="stat-lbl">Friends</span>
             </div>
