@@ -388,8 +388,7 @@ function renderFriendActionModal(friend) {
     </div>
     <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(modalLastTitle)}">
       <span class="stat-num stat-num-time">${escapeHtml(modalLastShort)}</span>
-      <span class="stat-lbl stat-lbl-full">Last Check-in</span>
-      <span class="stat-lbl stat-lbl-short">Last</span>
+      <span class="stat-lbl">Last Beer</span>
     </div>
   `;
 
@@ -533,8 +532,7 @@ function renderFriendCard(friend, rank) {
             </div>
             <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(lastCheckinTooltip)}">
               <span class="stat-num stat-num-time">${escapeHtml(lastCheckinShort)}</span>
-              <span class="stat-lbl stat-lbl-full">Last Check-in</span>
-              <span class="stat-lbl stat-lbl-short">Last</span>
+              <span class="stat-lbl">Last Beer</span>
             </div>
           </div>
           <div class="ratio-wrap" title="${uniquePct}% of check-ins are unique beers">
