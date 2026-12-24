@@ -1723,28 +1723,438 @@ body {
 }
 
 @media (max-width: 640px) {
+  .header-inner {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .brand {
+    gap: 10px;
+  }
+
+  .brand-emblem {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-copy h1 {
+    font-size: 1.02rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .header-controls {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .header-controls .btn {
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+
+  #openSearchModalBtn {
+    flex: 1;
+  }
+
+  .auto-refresh-control {
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
+
+  .auto-refresh-control select {
+    font-size: 0.76rem;
+  }
+
   .container {
-    padding: 16px 14px 36px;
+    padding: 12px 10px 24px;
+    gap: 12px;
+  }
+
+  /* Compact 2x2 KPI Summary Strip */
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .summary-card {
+    padding: 10px 12px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+
+  .summary-label {
+    font-size: 0.64rem;
+    letter-spacing: 0.06em;
+  }
+
+  .summary-value {
+    font-size: 1.2rem;
+  }
+
+  .summary-foot {
+    display: none;
+  }
+
+  .leader-mini {
+    margin-top: 2px;
+    gap: 7px;
+    min-height: 28px;
+  }
+
+  .leader-mini img,
+  .leader-mini .avatar-fallback {
+    width: 26px !important;
+    height: 26px !important;
+  }
+
+  .leader-mini-name {
+    font-size: 0.78rem;
+  }
+
+  .leader-mini-count {
+    font-size: 0.68rem;
+  }
+
+  .leader-placeholder {
+    font-size: 0.74rem;
+  }
+
+  /* Compact Roster Window & Toolbar */
+  .roster-window {
+    border-radius: 14px;
+  }
+
+  .roster-toolbar {
+    padding: 11px 12px;
+    gap: 9px;
+  }
+
+  .roster-title-group {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .roster-title-row h2 {
+    font-size: 0.96rem;
+  }
+
+  .synced-label {
+    margin-top: 0;
+    font-size: 0.7rem;
+  }
+
+  .roster-actions {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .filter-box {
+    flex: 1 1 100%;
+  }
+
+  .filter-box input {
+    width: 100%;
+    height: 34px;
+    font-size: 16px;
+  }
+
+  .sort-pills {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .sort-pill {
+    flex: 1;
+    padding: 5px 6px;
+    font-size: 0.72rem;
+    text-align: center;
+  }
+
+  .btn-chip {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+
+  /* Tighter Scrolling Viewport */
+  .friends-scroll-window {
+    height: clamp(360px, calc(100dvh - 280px), 620px);
+    padding: 10px 10px;
+    gap: 9px;
+  }
+
+  .scroll-fade {
+    height: 14px;
+  }
+
+  /* Sleek, Mobile-Proportioned Friend Cards */
+  .friend-card {
+    padding: 11px 11px;
+    border-radius: 12px;
+  }
+
+  .friend-card-main {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 9px;
+    align-items: center;
+  }
+
+  .rank-badge {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    font-size: 0.72rem;
+  }
+
+  .friend-identity {
+    gap: 9px;
+  }
+
+  .avatar-frame,
+  .avatar-img,
+  .avatar-fallback {
+    width: 42px;
+    height: 42px;
+  }
+
+  .avatar-fallback {
+    font-size: 0.9rem;
+  }
+
+  .avatar-flair {
+    width: 17px;
+    height: 17px;
+  }
+
+  .friend-name {
+    font-size: 0.9rem;
+    max-width: 145px;
+  }
+
+  .friend-meta {
+    margin-top: 1px;
+    gap: 6px;
+    font-size: 0.72rem;
+  }
+
+  .username-link {
+    font-size: 0.72rem;
+  }
+
+  .location-tag {
+    max-width: 110px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card-actions {
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .icon-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* Single-row 4-column stats bar on mobile */
+  .stats-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .stat-box {
+    padding: 6px 4px;
+    border-radius: 8px;
+  }
+
+  .stat-num {
+    font-size: 0.86rem;
+  }
+
+  .stat-lbl {
+    margin-top: 2px;
+    font-size: 0.56rem;
+    letter-spacing: 0.04em;
+  }
+
+  .delta-badge {
+    top: -6px;
+    right: -3px;
+    padding: 1px 4px;
+    font-size: 0.58rem;
+  }
+
+  .ratio-wrap {
+    margin-top: 5px;
+    gap: 6px;
+  }
+
+  .ratio-text {
+    font-size: 0.64rem;
+  }
+
+  /* Compact Latest Check-in Strip */
+  .latest-checkin {
+    margin-top: 8px;
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .beer-thumb {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .beer-title {
+    font-size: 0.78rem;
+  }
+
+  .beer-sub {
+    font-size: 0.68rem;
+  }
+
+  .latest-meta {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .cap-pip {
+    width: 11px;
+    height: 11px;
+  }
+
+  .cap-score,
+  .checkin-time {
+    font-size: 0.68rem;
+  }
+
+  /* Compact Mode on Mobile */
+  .friends-scroll-window.compact {
+    gap: 6px;
+  }
+
+  .friends-scroll-window.compact .friend-card {
+    padding: 8px 10px;
+  }
+
+  .friends-scroll-window.compact .avatar-frame,
+  .friends-scroll-window.compact .avatar-img,
+  .friends-scroll-window.compact .avatar-fallback {
+    width: 34px;
+    height: 34px;
+  }
+
+  .friends-scroll-window.compact .stat-box {
+    padding: 4px 3px;
+  }
+
+  .friends-scroll-window.compact .stat-num {
+    font-size: 0.78rem;
+  }
+
+  /* Mobile Modal & Search Results */
+  .modal-backdrop {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .modal-card,
+  .modal-card-wide {
+    max-width: 100%;
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding: 16px 14px;
+    border-radius: 16px;
+  }
+
+  .modal-head {
+    margin-bottom: 12px;
+  }
+
+  .modal-head h3 {
+    font-size: 0.98rem;
+  }
+
+  .modal-head p {
+    font-size: 0.76rem;
   }
 
   .search-form {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
 
-  .summary-grid {
-    grid-template-columns: 1fr;
+  .search-input-wrap {
+    grid-column: 1 / -1;
   }
 
-  .friends-scroll-window {
-    height: 480px;
-    padding: 14px;
+  .search-input-wrap input {
+    height: 42px;
+    font-size: 16px;
   }
 
-  .stats-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .lookup-preview {
+    margin-top: 12px;
+    padding: 11px 10px;
+  }
+
+  .search-results-list {
+    max-height: 42dvh;
+  }
+
+  .search-result-row {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .search-result-user {
+    flex: 1 1 calc(100% - 86px);
+  }
+
+  .search-result-stats {
+    order: 3;
+    width: 100%;
+    padding-left: 52px;
+  }
+
+  .search-result-row .btn {
+    padding: 6px 10px;
+    font-size: 0.76rem;
   }
 
   .field-row {
     grid-template-columns: 1fr;
+  }
+
+  .field-group input {
+    font-size: 16px;
+  }
+
+  .site-footer {
+    padding: 8px 12px 18px;
+    font-size: 0.7rem;
+  }
+
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
   }
 }
