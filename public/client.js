@@ -30,10 +30,6 @@ const el = {
   openSearchModalBtn: document.getElementById('openSearchModalBtn'),
   closeSearchModalBtn: document.getElementById('closeSearchModalBtn'),
   searchModal: document.getElementById('searchModal'),
-  tabWebSearch: document.getElementById('tabWebSearch'),
-  tabApiImport: document.getElementById('tabApiImport'),
-  panelWebSearch: document.getElementById('panelWebSearch'),
-  panelApiImport: document.getElementById('panelApiImport'),
   searchForm: document.getElementById('searchForm'),
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
@@ -49,12 +45,6 @@ const el = {
   friendsScrollWindow: document.getElementById('friendsScrollWindow'),
   refreshAllBtn: document.getElementById('refreshAllBtn'),
   autoRefreshSelect: document.getElementById('autoRefreshSelect'),
-  apiImportForm: document.getElementById('apiImportForm'),
-  apiUsername: document.getElementById('apiUsername'),
-  apiClientId: document.getElementById('apiClientId'),
-  apiClientSecret: document.getElementById('apiClientSecret'),
-  fetchApiFriendsBtn: document.getElementById('fetchApiFriendsBtn'),
-  apiCandidatesWrap: document.getElementById('apiCandidatesWrap'),
   friendActionModal: document.getElementById('friendActionModal'),
   closeFriendActionBtn: document.getElementById('closeFriendActionBtn'),
   friendActionHeader: document.getElementById('friendActionHeader'),
@@ -319,12 +309,10 @@ function removeBrowserFriend(username) {
    Modal Management
    ========================================================================== */
 
-function openSearchModal(tab = 'web') {
-  setModalTab(tab);
+function openSearchModal() {
   el.searchModal.classList.remove('hidden');
   setTimeout(() => {
-    if (tab === 'web') el.searchInput.focus();
-    else el.apiUsername.focus();
+    el.searchInput.focus();
   }, 20);
 }
 
@@ -388,16 +376,6 @@ function openFriendActionModal(username) {
 function closeFriendActionModal() {
   state.selectedFriendUsername = null;
   el.friendActionModal.classList.add('hidden');
-}
-
-function setModalTab(tab) {
-  const isWeb = tab === 'web';
-  el.tabWebSearch.classList.toggle('active', isWeb);
-  el.tabWebSearch.setAttribute('aria-selected', String(isWeb));
-  el.tabApiImport.classList.toggle('active', !isWeb);
-  el.tabApiImport.setAttribute('aria-selected', String(!isWeb));
-  el.panelWebSearch.classList.toggle('hidden', !isWeb);
-  el.panelApiImport.classList.toggle('hidden', isWeb);
 }
 
 /* ==========================================================================
@@ -557,7 +535,7 @@ function renderRoster() {
         </div>
       </div>
     `;
-    document.getElementById('emptyFindFriendsBtn')?.addEventListener('click', () => openSearchModal('web'));
+    document.getElementById('emptyFindFriendsBtn')?.addEventListener('click', () => openSearchModal());
     return;
   }
 
@@ -1006,13 +984,11 @@ function toggleAutoScroll() {
    Event Wiring & Initialization
    ========================================================================== */
 
-el.openSearchModalBtn.addEventListener('click', () => openSearchModal('web'));
+el.openSearchModalBtn.addEventListener('click', () => openSearchModal());
 el.closeSearchModalBtn.addEventListener('click', closeSearchModal);
 el.searchModal.addEventListener('click', (e) => {
   if (e.target === el.searchModal) closeSearchModal();
 });
-el.tabWebSearch.addEventListener('click', () => setModalTab('web'));
-el.tabApiImport.addEventListener('click', () => setModalTab('api'));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -1021,7 +997,7 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    openSearchModal('web');
+    openSearchModal();
   }
 });
 
@@ -1141,61 +1117,6 @@ el.autoRefreshSelect.addEventListener('change', () => {
     state.autoRefreshTimer = setInterval(refreshAllFriends, ms);
     showToast(`Auto-refresh set to every ${ms / 60000} minutes`);
   }
-});
-
-// Optional API Import Form inside Modal
-el.apiImportForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  el.fetchApiFriendsBtn.disabled = true;
-  el.fetchApiFriendsBtn.textContent = 'Fetching…';
-  el.apiCandidatesWrap.classList.add('hidden');
-
-  try {
-    const data = await apiJson('/api/import-api-friends', {
-      method: 'POST',
-      body: JSON.stringify({
-        username: el.apiUsername.value.trim(),
-        clientId: el.apiClientId.value.trim(),
-        clientSecret: el.apiClientSecret.value.trim(),
-      }),
-    });
-    const list = data.candidates || [];
-    if (list.length === 0) {
-      el.apiCandidatesWrap.innerHTML = '<p class="field-hint">No friends returned for that username.</p>';
-    } else {
-      el.apiCandidatesWrap.innerHTML = list
-        .map(
-          (u) => `
-          <div class="api-candidate-row">
-            <div class="api-candidate-user">
-              ${u.avatar ? `<img src="${escapeHtml(u.avatar)}" alt="" />` : ''}
-              <div>
-                <div style="font-size:0.86rem;font-weight:600">${escapeHtml(u.displayName)}</div>
-                <div class="username-link">@${escapeHtml(u.username)}</div>
-              </div>
-            </div>
-            <button class="btn btn-amber-outline" style="padding:5px 10px;font-size:0.78rem" type="button" data-api-add="${escapeHtml(u.username)}">+ Track</button>
-          </div>
-        `
-        )
-        .join('');
-    }
-    el.apiCandidatesWrap.classList.remove('hidden');
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    el.fetchApiFriendsBtn.disabled = false;
-    el.fetchApiFriendsBtn.textContent = 'Fetch Friends List';
-  }
-});
-
-el.apiCandidatesWrap.addEventListener('click', async (e) => {
-  const btn = e.target.closest('[data-api-add]');
-  if (!btn) return;
-  btn.disabled = true;
-  btn.textContent = 'Adding…';
-  await addFriendsByQuery(btn.dataset.apiAdd, { clearInput: false });
-  btn.textContent = 'Tracked';
 });
 
 // Boot: detect local vs Vercel serverless mode

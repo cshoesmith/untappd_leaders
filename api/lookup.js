@@ -32,15 +32,13 @@ export default async function handler(req, res) {
       ? String(req.body?.query || req.body?.q || '')
       : String(req.query?.q || '');
 
-  const envCreds =
+  const apiCreds =
     process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
       ? {
           clientId: process.env.UNTAPPD_CLIENT_ID,
           clientSecret: process.env.UNTAPPD_CLIENT_SECRET,
         }
       : null;
-
-  const apiCreds = req.body?.apiCreds || envCreds;
 
   try {
     let profile;

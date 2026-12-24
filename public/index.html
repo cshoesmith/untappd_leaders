@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -138,22 +138,13 @@
       <div class="modal-head">
         <div>
           <h3 id="searchModalTitle">Find Untappd Friends</h3>
-          <p>Look up any member via their public Untappd profile URL — no API key required.</p>
+          <p>Look up any member via their public Untappd profile URL.</p>
         </div>
         <button id="closeSearchModalBtn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
       </div>
 
-      <div class="modal-tabs" role="tablist">
-        <button id="tabWebSearch" class="modal-tab active" type="button" role="tab" aria-selected="true">
-          Web URL Lookup
-        </button>
-        <button id="tabApiImport" class="modal-tab" type="button" role="tab" aria-selected="false">
-          Optional API Import
-        </button>
-      </div>
-
-      <!-- Tab 1: Public Web URL Multi-Result Search -->
-      <div id="panelWebSearch" class="modal-panel" role="tabpanel">
+      <!-- Public Web URL Multi-Result Search -->
+      <div class="modal-panel">
         <form id="searchForm" class="search-form" autocomplete="off">
           <div class="search-input-wrap">
             <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -184,32 +175,6 @@
 
         <!-- Multi-Result Search List -->
         <div id="lookupPreview" class="lookup-preview hidden" aria-live="polite"></div>
-      </div>
-
-      <!-- Tab 2: Optional Untappd API v4 Import -->
-      <div id="panelApiImport" class="modal-panel hidden" role="tabpanel">
-        <form id="apiImportForm" class="modal-form">
-          <div class="field-group">
-            <label for="apiUsername">Untappd Username (whose friends to list)</label>
-            <input id="apiUsername" type="text" placeholder="e.g. your_username" required />
-          </div>
-          <div class="field-row">
-            <div class="field-group">
-              <label for="apiClientId">Client ID</label>
-              <input id="apiClientId" type="text" placeholder="Untappd Client ID" required />
-            </div>
-            <div class="field-group">
-              <label for="apiClientSecret">Client Secret</label>
-              <input id="apiClientSecret" type="password" placeholder="Untappd Client Secret" required />
-            </div>
-          </div>
-          <p class="field-hint">Credentials are only used for this request and are never written to server disk.</p>
-          <div class="modal-form-actions">
-            <button id="fetchApiFriendsBtn" class="btn btn-primary" type="submit">Fetch Friends List</button>
-          </div>
-        </form>
-
-        <div id="apiCandidatesWrap" class="api-candidates hidden"></div>
       </div>
     </div>
   </div>
@@ -259,6 +224,6 @@
   <!-- Toast Notification Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/client.js?v=8"></script>
+  <script type="module" src="/client.js?v=9"></script>
 </body>
 </html>

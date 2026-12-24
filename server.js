@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { FriendsStore } from './src/store.js';
 import { normalizeUsername } from './src/parser.js';
 import {
-  fetchUntappdFriendsViaApi,
   fetchUntappdProfileByWeb,
   fetchUntappdProfileViaApi,
   searchUntappdProfilesByWeb,
@@ -87,15 +86,14 @@ function sleep(ms) {
 export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = {}) {
   const store = new FriendsStore(dataFile);
 
-  async function resolveProfile(input, apiCreds) {
-    const envCreds =
+  async function resolveProfile(input) {
+    const creds =
       process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
         ? {
             clientId: process.env.UNTAPPD_CLIENT_ID,
             clientSecret: process.env.UNTAPPD_CLIENT_SECRET,
           }
         : null;
-    const creds = apiCreds || envCreds;
 
     try {
       return await fetchUntappdProfileByWeb(input, fetchImpl);
@@ -153,7 +151,6 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       // Add one or more friends by username or Untappd URL
       if (method === 'POST' && pathname === '/api/friends') {
         const body = await readJsonBody(req);
-        const apiCreds = body.apiCreds || null;
         const inputs = Array.isArray(body.queries)
           ? body.queries
           : typeof body.query === 'string'
@@ -176,7 +173,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
         for (let i = 0; i < inputs.length; i++) {
           if (i > 0) await sleep(250);
           try {
-            const profile = await resolveProfile(inputs[i], apiCreds);
+            const profile = await resolveProfile(inputs[i]);
             const saved = store.upsert(profile);
             added.push(saved);
           } catch (err) {
@@ -205,8 +202,6 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
 
       // Refresh all tracked friends
       if (method === 'POST' && pathname === '/api/friends/refresh-all') {
-        const body = await readJsonBody(req).catch(() => ({}));
-        const apiCreds = body.apiCreds || null;
         const existing = store.readAll();
         const refreshed = [];
         const errors = [];
@@ -215,7 +210,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
           if (i > 0) await sleep(350);
           const f = existing[i];
           try {
-            const profile = await resolveProfile(f.username, apiCreds);
+            const profile = await resolveProfile(f.username);
             refreshed.push(store.upsert(profile));
           } catch (err) {
             errors.push({ username: f.username, error: err.message });
@@ -232,10 +227,8 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       // Refresh a single friend
       const refreshMatch = pathname.match(/^\/api\/friends\/([^/]+)\/refresh$/);
       if (method === 'POST' && refreshMatch) {
-        const body = await readJsonBody(req).catch(() => ({}));
-        const apiCreds = body.apiCreds || null;
         const username = normalizeUsername(decodeURIComponent(refreshMatch[1]));
-        const profile = await resolveProfile(username, apiCreds);
+        const profile = await resolveProfile(username);
         const saved = store.upsert(profile);
         return sendJson(res, 200, { friend: saved, friends: store.readAll() });
       }
@@ -249,17 +242,6 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
           return sendJson(res, 404, { error: `Friend "${username}" is not in your list.` });
         }
         return sendJson(res, 200, { removed: username, friends: store.readAll() });
-      }
-
-      // Optional API friend-list discovery
-      if (method === 'POST' && pathname === '/api/import-api-friends') {
-        const body = await readJsonBody(req);
-        const candidates = await fetchUntappdFriendsViaApi(
-          body.username,
-          { clientId: body.clientId, clientSecret: body.clientSecret },
-          fetchImpl
-        );
-        return sendJson(res, 200, { candidates });
       }
 
       // Static file serving from public/
