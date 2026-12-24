@@ -1006,7 +1006,7 @@ body {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: auto minmax(200px, 1.15fr) minmax(300px, 1.4fr);
+  grid-template-columns: auto minmax(185px, 1fr) minmax(370px, 1.65fr);
   align-items: center;
   gap: 16px;
 }
@@ -1170,21 +1170,22 @@ body {
   color: var(--untappd-muted);
 }
 
-/* Signature Untappd 4-Stat Strip */
+/* Signature Untappd 5-Stat Strip */
 .stats-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
 }
 
 .stat-box {
-  padding: 9px 10px;
+  padding: 9px 7px;
   border-radius: 10px;
   background: rgba(14, 12, 10, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
   position: relative;
   transition: border-color 0.18s ease, background-color 0.18s ease;
@@ -1197,11 +1198,16 @@ body {
 
 .stat-num {
   font-family: var(--font-mono);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 700;
   color: var(--untappd-foam);
   line-height: 1.15;
+  white-space: nowrap;
   transition: color 0.18s ease;
+}
+
+.stat-num-time {
+  font-size: 0.9rem;
 }
 
 .stat-box-active .stat-num {
@@ -1210,11 +1216,16 @@ body {
 
 .stat-lbl {
   margin-top: 3px;
-  font-size: 0.67rem;
+  font-size: 0.63rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   color: var(--untappd-wheat);
+  white-space: nowrap;
+}
+
+.stat-lbl-short {
+  display: none;
 }
 
 .delta-badge {
@@ -1435,7 +1446,11 @@ body {
 }
 
 .friends-scroll-window.compact .stat-num {
-  font-size: 0.96rem;
+  font-size: 0.94rem;
+}
+
+.friends-scroll-window.compact .stat-num-time {
+  font-size: 0.82rem;
 }
 
 /* Empty State */
@@ -1512,7 +1527,7 @@ body {
 }
 
 .friend-action-modal-card {
-  max-width: 420px;
+  max-width: 460px;
 }
 
 .friend-action-header {
@@ -1926,8 +1941,8 @@ body {
 
   .sort-pill {
     flex: 1;
-    padding: 5px 4px;
-    font-size: 0.7rem;
+    padding: 5px 3px;
+    font-size: 0.67rem;
     text-align: center;
   }
 
@@ -2023,25 +2038,37 @@ body {
     height: 13px;
   }
 
-  /* Single-row 4-column stats bar on mobile */
+  /* Single-row 5-column stats bar on mobile */
   .stats-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
   }
 
   .stat-box {
-    padding: 6px 4px;
+    padding: 6px 3px;
     border-radius: 8px;
   }
 
   .stat-num {
-    font-size: 0.86rem;
+    font-size: 0.8rem;
+  }
+
+  .stat-num-time {
+    font-size: 0.7rem;
   }
 
   .stat-lbl {
     margin-top: 2px;
-    font-size: 0.56rem;
-    letter-spacing: 0.04em;
+    font-size: 0.52rem;
+    letter-spacing: 0.03em;
+  }
+
+  .stat-lbl-full {
+    display: none;
+  }
+
+  .stat-lbl-short {
+    display: inline;
   }
 
   .delta-badge {
@@ -2118,7 +2145,11 @@ body {
   }
 
   .friends-scroll-window.compact .stat-num {
-    font-size: 0.78rem;
+    font-size: 0.74rem;
+  }
+
+  .friends-scroll-window.compact .stat-num-time {
+    font-size: 0.66rem;
   }
 
   /* Mobile Modal & Search Results */

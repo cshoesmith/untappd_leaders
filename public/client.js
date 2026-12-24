@@ -85,6 +85,30 @@ function formatRelativeTime(dateStr) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function formatCompactCheckinTime(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (diffSec < 60) return 'Now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
+  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}d`;
+  const nowYear = new Date().getFullYear();
+  if (d.getFullYear() === nowYear) {
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  const yr = String(d.getFullYear()).slice(-2);
+  return `${d.toLocaleDateString(undefined, { month: 'short' })} '${yr}`;
+}
+
+function getCheckinTimestamp(friend) {
+  const raw = friend?.latestCheckin?.createdAt;
+  if (!raw) return 0;
+  const ts = Date.parse(raw);
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
 function renderCapRating(rating) {
   if (rating == null || Number.isNaN(rating)) return '';
   let pips = '';
@@ -340,6 +364,11 @@ function renderFriendActionModal(friend) {
     </div>
   `;
 
+  const modalLastShort = formatCompactCheckinTime(friend.latestCheckin?.createdAt);
+  const modalLastTitle = friend.latestCheckin?.createdAt
+    ? `${friend.latestCheckin.beerName ? `${friend.latestCheckin.beerName} · ` : ''}${friend.latestCheckin.createdAt}`
+    : 'No recent public check-in';
+
   el.friendActionStats.innerHTML = `
     <div class="stat-box ${state.sortBy === 'unique' ? 'stat-box-active' : ''}">
       <span class="stat-num">${fmtNum(friend.stats?.unique)}</span>
@@ -356,6 +385,11 @@ function renderFriendActionModal(friend) {
     <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
       <span class="stat-num">${fmtNum(friend.stats?.friends)}</span>
       <span class="stat-lbl">Friends</span>
+    </div>
+    <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(modalLastTitle)}">
+      <span class="stat-num stat-num-time">${escapeHtml(modalLastShort)}</span>
+      <span class="stat-lbl stat-lbl-full">Last Check-in</span>
+      <span class="stat-lbl stat-lbl-short">Last</span>
     </div>
   `;
 
@@ -384,6 +418,7 @@ function computeRankedFriends() {
     if (state.sortBy === 'total') return (b.stats?.total || 0) - (a.stats?.total || 0);
     if (state.sortBy === 'badges') return (b.stats?.badges || 0) - (a.stats?.badges || 0);
     if (state.sortBy === 'friends') return (b.stats?.friends || 0) - (a.stats?.friends || 0);
+    if (state.sortBy === 'last') return getCheckinTimestamp(b) - getCheckinTimestamp(a);
     if (state.sortBy === 'name') {
       return (a.displayName || a.username).localeCompare(b.displayName || b.username);
     }
@@ -423,6 +458,10 @@ function renderFriendCard(friend, rank) {
   const profileUrl = friend.profileUrl || `https://untappd.com/user/${encodeURIComponent(friend.username)}`;
 
   const latest = friend.latestCheckin;
+  const lastCheckinShort = formatCompactCheckinTime(latest?.createdAt);
+  const lastCheckinTooltip = latest?.createdAt
+    ? `${latest.beerName ? `${latest.beerName} · ` : ''}${latest.createdAt}`
+    : 'No recent public check-in';
   const latestHtml = latest && latest.beerName
     ? `
       <div class="latest-checkin">
@@ -494,6 +533,11 @@ function renderFriendCard(friend, rank) {
             <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(friendCount)}</span>
               <span class="stat-lbl">Friends</span>
+            </div>
+            <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(lastCheckinTooltip)}">
+              <span class="stat-num stat-num-time">${escapeHtml(lastCheckinShort)}</span>
+              <span class="stat-lbl stat-lbl-full">Last Check-in</span>
+              <span class="stat-lbl stat-lbl-short">Last</span>
             </div>
           </div>
           <div class="ratio-wrap" title="${uniquePct}% of check-ins are unique beers">
