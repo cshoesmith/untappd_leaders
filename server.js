@@ -1,0 +1,288 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FriendsStore } from './src/store.js';
+import { normalizeUsername } from './src/parser.js';
+import {
+  fetchUntappdFriendsViaApi,
+  fetchUntappdProfileByWeb,
+  fetchUntappdProfileViaApi,
+} from './src/untappdClient.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const DEFAULT_DATA_FILE = path.join(__dirname, 'data', 'friends.json');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+};
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 1_000_000) {
+        reject(new Error('Request body too large.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('Invalid JSON payload.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function statusForError(err) {
+  switch (err?.code) {
+    case 'INVALID_USERNAME':
+    case 'MISSING_CREDENTIALS':
+      return 400;
+    case 'NOT_FOUND':
+      return 404;
+    case 'RATE_LIMITED':
+      return 429;
+    case 'BLOCKED':
+    case 'API_ERROR':
+    case 'UPSTREAM_ERROR':
+    case 'NETWORK_ERROR':
+      return 502;
+    default:
+      return 500;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = {}) {
+  const store = new FriendsStore(dataFile);
+
+  async function resolveProfile(input, apiCreds) {
+    const envCreds =
+      process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
+        ? {
+            clientId: process.env.UNTAPPD_CLIENT_ID,
+            clientSecret: process.env.UNTAPPD_CLIENT_SECRET,
+          }
+        : null;
+    const creds = apiCreds || envCreds;
+
+    try {
+      return await fetchUntappdProfileByWeb(input, fetchImpl);
+    } catch (webErr) {
+      if (creds?.clientId && creds?.clientSecret && webErr.code !== 'NOT_FOUND' && webErr.code !== 'INVALID_USERNAME') {
+        return fetchUntappdProfileViaApi(input, creds, fetchImpl);
+      }
+      throw webErr;
+    }
+  }
+
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const pathname = url.pathname;
+      const method = (req.method || 'GET').toUpperCase();
+
+      // Health check
+      if (method === 'GET' && pathname === '/api/health') {
+        return sendJson(res, 200, { ok: true, mode: 'local', friendsCount: store.readAll().length });
+      }
+
+      // List all tracked friends
+      if (method === 'GET' && pathname === '/api/friends') {
+        return sendJson(res, 200, { friends: store.readAll() });
+      }
+
+      // Live lookup preview via web URL (does not add until user confirms)
+      if (method === 'GET' && pathname === '/api/lookup') {
+        const q = url.searchParams.get('q') || '';
+        const profile = await resolveProfile(q);
+        const alreadyTracked = Boolean(store.findByUsername(profile.username));
+        return sendJson(res, 200, { profile, alreadyTracked });
+      }
+
+      // Add one or more friends by username or Untappd URL
+      if (method === 'POST' && pathname === '/api/friends') {
+        const body = await readJsonBody(req);
+        const apiCreds = body.apiCreds || null;
+        const inputs = Array.isArray(body.queries)
+          ? body.queries
+          : typeof body.query === 'string'
+            ? body.query
+                .split(/[\n,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [];
+
+        if (inputs.length === 0) {
+          return sendJson(res, 400, {
+            error: 'Please enter an Untappd username or profile URL.',
+            code: 'INVALID_USERNAME',
+          });
+        }
+
+        const added = [];
+        const errors = [];
+
+        for (let i = 0; i < inputs.length; i++) {
+          if (i > 0) await sleep(250);
+          try {
+            const profile = await resolveProfile(inputs[i], apiCreds);
+            const saved = store.upsert(profile);
+            added.push(saved);
+          } catch (err) {
+            errors.push({
+              input: inputs[i],
+              error: err.message,
+              code: err.code || 'ERROR',
+            });
+          }
+        }
+
+        if (added.length === 0 && errors.length > 0) {
+          return sendJson(res, statusForError(errors[0]), {
+            error: errors[0].error,
+            code: errors[0].code,
+            errors,
+          });
+        }
+
+        return sendJson(res, 201, {
+          added,
+          errors,
+          friends: store.readAll(),
+        });
+      }
+
+      // Refresh all tracked friends
+      if (method === 'POST' && pathname === '/api/friends/refresh-all') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const apiCreds = body.apiCreds || null;
+        const existing = store.readAll();
+        const refreshed = [];
+        const errors = [];
+
+        for (let i = 0; i < existing.length; i++) {
+          if (i > 0) await sleep(350);
+          const f = existing[i];
+          try {
+            const profile = await resolveProfile(f.username, apiCreds);
+            refreshed.push(store.upsert(profile));
+          } catch (err) {
+            errors.push({ username: f.username, error: err.message });
+          }
+        }
+
+        return sendJson(res, 200, {
+          refreshedCount: refreshed.length,
+          errors,
+          friends: store.readAll(),
+        });
+      }
+
+      // Refresh a single friend
+      const refreshMatch = pathname.match(/^\/api\/friends\/([^/]+)\/refresh$/);
+      if (method === 'POST' && refreshMatch) {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const apiCreds = body.apiCreds || null;
+        const username = normalizeUsername(decodeURIComponent(refreshMatch[1]));
+        const profile = await resolveProfile(username, apiCreds);
+        const saved = store.upsert(profile);
+        return sendJson(res, 200, { friend: saved, friends: store.readAll() });
+      }
+
+      // Delete a friend
+      const deleteMatch = pathname.match(/^\/api\/friends\/([^/]+)$/);
+      if (method === 'DELETE' && deleteMatch) {
+        const username = normalizeUsername(decodeURIComponent(deleteMatch[1]));
+        const removed = store.remove(username);
+        if (!removed) {
+          return sendJson(res, 404, { error: `Friend "${username}" is not in your list.` });
+        }
+        return sendJson(res, 200, { removed: username, friends: store.readAll() });
+      }
+
+      // Optional API friend-list discovery
+      if (method === 'POST' && pathname === '/api/import-api-friends') {
+        const body = await readJsonBody(req);
+        const candidates = await fetchUntappdFriendsViaApi(
+          body.username,
+          { clientId: body.clientId, clientSecret: body.clientSecret },
+          fetchImpl
+        );
+        return sendJson(res, 200, { candidates });
+      }
+
+      // Static file serving from public/
+      if (method === 'GET' || method === 'HEAD') {
+        const requested = pathname === '/' ? '/index.html' : pathname;
+        const safePath = path.normalize(path.join(PUBLIC_DIR, requested));
+        if (!safePath.startsWith(PUBLIC_DIR)) {
+          res.writeHead(403);
+          res.end('Forbidden');
+          return;
+        }
+        if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) {
+          const ext = path.extname(safePath).toLowerCase();
+          res.writeHead(200, {
+            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+            'Cache-Control': 'no-cache',
+          });
+          if (method === 'HEAD') {
+            res.end();
+          } else {
+            fs.createReadStream(safePath).pipe(res);
+          }
+          return;
+        }
+      }
+
+      sendJson(res, 404, { error: 'Not found' });
+    } catch (err) {
+      sendJson(res, statusForError(err), {
+        error: err?.message || 'Internal server error',
+        code: err?.code || 'INTERNAL_ERROR',
+      });
+    }
+  });
+}
+
+// Start directly when executed as main entry point
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMain) {
+  const port = Number(process.env.PORT || 3456);
+  const host = process.env.HOST || '127.0.0.1';
+  const server = createApp();
+  server.listen(port, host, () => {
+    console.log(`Untappd Friends Tracker running at http://${host}:${port}`);
+  });
+}

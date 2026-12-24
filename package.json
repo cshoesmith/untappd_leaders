@@ -1,0 +1,13 @@
+{
+  "name": "untappd-friends-tracker",
+  "version": "1.0.0",
+  "description": "Elegant Untappd-themed web app to search and track friends' Untappd check-in counts via public profile URLs.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

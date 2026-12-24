@@ -1,0 +1,6 @@
+data/
+test/
+server.js
+README.md
+.env
+.env.*

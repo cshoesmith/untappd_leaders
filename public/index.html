@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Untappd Friends — Check-in Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css?v=2" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <!-- Top Untappd Amber Ribbon + Header -->
+  <div class="top-accent-bar"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="40" height="40" rx="11" fill="#FFC000" />
+            <g stroke="#141210" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9.5 14.5L13.5 30.5C13.8 31.6 14.8 32.3 15.9 32L20.1 30.9C21.2 30.6 21.9 29.5 21.6 28.4L17.6 12.4L9.5 14.5Z" fill="#FFF7DC"/>
+              <path d="M30.5 14.5L26.5 30.5C26.2 31.6 25.2 32.3 24.1 32L19.9 30.9C18.8 30.6 18.1 29.5 18.4 28.4L22.4 12.4L30.5 14.5Z" fill="#FFF7DC"/>
+              <path d="M10.4 17.8L18.4 15.7" />
+              <path d="M29.6 17.8L21.6 15.7" />
+              <path d="M20 7.5V10" />
+              <path d="M15.8 8.7L17.1 10.6" />
+              <path d="M24.2 8.7L22.9 10.6" />
+            </g>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>UNTAPPD <span>FRIENDS</span></h1>
+          <p class="brand-sub">Live Check-in Tracker</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <button id="openSearchModalBtn" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <span>Find Friends</span>
+        </button>
+
+        <button id="refreshAllBtn" class="btn btn-secondary" type="button" title="Refresh all friends from untappd.com">
+          <svg class="icon-spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+          <span>Refresh</span>
+        </button>
+
+        <div class="auto-refresh-control" title="Automatically refresh tracked friends">
+          <label for="autoRefreshSelect">Auto</label>
+          <select id="autoRefreshSelect" aria-label="Auto refresh interval">
+            <option value="0">Off</option>
+            <option value="300000">5m</option>
+            <option value="900000">15m</option>
+            <option value="1800000">30m</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Crew Summary KPI Strip -->
+    <section class="summary-grid" aria-label="Crew statistics overview">
+      <div class="summary-card">
+        <span class="summary-label">Friends Tracked</span>
+        <strong id="kpiFriends" class="summary-value mono">0</strong>
+        <span class="summary-foot">Active roster</span>
+      </div>
+      <div class="summary-card summary-card-accent">
+        <span class="summary-label">Combined Check-ins</span>
+        <strong id="kpiTotalCheckins" class="summary-value mono gold">0</strong>
+        <span class="summary-foot">Total pours logged</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">Combined Unique</span>
+        <strong id="kpiTotalUnique" class="summary-value mono">0</strong>
+        <span id="kpiAvgUnique" class="summary-foot">0 avg per friend</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">Check-in Leader</span>
+        <div id="kpiLeader" class="leader-mini">
+          <span class="leader-placeholder">Add friends to crown #1</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Centerpiece: Scrolling Window of Untappd Member Friends -->
+    <section class="roster-window card-surface" aria-label="Tracked Untappd friends scrolling window">
+      <div class="roster-toolbar">
+        <div class="roster-title-group">
+          <div class="roster-title-row">
+            <h2>Friends Taplist</h2>
+            <span id="rosterCountPill" class="count-pill mono">0</span>
+          </div>
+          <span id="lastSyncedLabel" class="synced-label">Ready to track</span>
+        </div>
+
+        <div class="roster-actions">
+          <div class="filter-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input id="filterInput" type="text" placeholder="Filter list..." aria-label="Filter tracked friends" />
+          </div>
+
+          <div class="sort-pills" role="group" aria-label="Sort friends by">
+            <button class="sort-pill active" data-sort="total" type="button">Total</button>
+            <button class="sort-pill" data-sort="unique" type="button">Unique</button>
+            <button class="sort-pill" data-sort="badges" type="button">Badges</button>
+            <button class="sort-pill" data-sort="name" type="button">Name</button>
+          </div>
+
+          <button id="autoScrollBtn" class="btn btn-chip" type="button" title="Smoothly auto-scroll the friends window (pauses on hover)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="6 3 20 12 6 21 6 3" />
+            </svg>
+            <span>Auto-Scroll</span>
+          </button>
+
+          <button id="compactToggleBtn" class="btn btn-chip" type="button" title="Toggle compact card layout">
+            <span>Compact</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- The Dedicated Scrolling Viewport -->
+      <div class="scroll-viewport-shell">
+        <div class="scroll-fade scroll-fade-top" aria-hidden="true"></div>
+        <div id="friendsScrollWindow" class="friends-scroll-window" tabindex="0">
+          <!-- Populated dynamically by app.js -->
+        </div>
+        <div class="scroll-fade scroll-fade-bottom" aria-hidden="true"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>
+      Unofficial companion tracker powered by public <code>untappd.com/user/</code> profile pages.
+      Drink responsibly.
+    </p>
+  </footer>
+
+  <!-- Dedicated Find Friends Modal -->
+  <div id="searchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="searchModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="searchModalTitle">Find Untappd Friends</h3>
+          <p>Look up any member via their public Untappd profile URL — no API key required.</p>
+        </div>
+        <button id="closeSearchModalBtn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button id="tabWebSearch" class="modal-tab active" type="button" role="tab" aria-selected="true">
+          Web URL Lookup
+        </button>
+        <button id="tabApiImport" class="modal-tab" type="button" role="tab" aria-selected="false">
+          Optional API Import
+        </button>
+      </div>
+
+      <!-- Tab 1: Public Web URL Lookup -->
+      <div id="panelWebSearch" class="modal-panel" role="tabpanel">
+        <form id="searchForm" class="search-form" autocomplete="off">
+          <div class="search-input-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="Username or URL (e.g. untappd.com/user/username)"
+              aria-label="Untappd username or profile URL"
+              required
+            />
+            <button id="clearSearchBtn" class="input-clear-btn hidden" type="button" aria-label="Clear search">
+              &times;
+            </button>
+          </div>
+          <button id="lookupBtn" class="btn btn-primary" type="submit">
+            <span>Search</span>
+          </button>
+          <button id="quickAddBtn" class="btn btn-amber-outline" type="button" title="Fetch and immediately add to your taplist">
+            <span>+ Quick Add</span>
+          </button>
+        </form>
+        <p class="field-hint modal-hint">
+          Tip: Paste a full <code>https://untappd.com/user/name</code> URL, a username, or comma-separated usernames.
+        </p>
+
+        <!-- Live Lookup Preview -->
+        <div id="lookupPreview" class="lookup-preview hidden" aria-live="polite"></div>
+      </div>
+
+      <!-- Tab 2: Optional Untappd API v4 Import -->
+      <div id="panelApiImport" class="modal-panel hidden" role="tabpanel">
+        <form id="apiImportForm" class="modal-form">
+          <div class="field-group">
+            <label for="apiUsername">Untappd Username (whose friends to list)</label>
+            <input id="apiUsername" type="text" placeholder="e.g. your_username" required />
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="apiClientId">Client ID</label>
+              <input id="apiClientId" type="text" placeholder="Untappd Client ID" required />
+            </div>
+            <div class="field-group">
+              <label for="apiClientSecret">Client Secret</label>
+              <input id="apiClientSecret" type="password" placeholder="Untappd Client Secret" required />
+            </div>
+          </div>
+          <p class="field-hint">Credentials are only used for this request and are never written to server disk.</p>
+          <div class="modal-form-actions">
+            <button id="fetchApiFriendsBtn" class="btn btn-primary" type="submit">Fetch Friends List</button>
+          </div>
+        </form>
+
+        <div id="apiCandidatesWrap" class="api-candidates hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/app.js?v=3"></script>
+</body>
+</html>
