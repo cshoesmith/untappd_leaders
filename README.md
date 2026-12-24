@@ -4,7 +4,7 @@ A lightweight, zero-dependency Node.js web app themed after **Untappd.com** that
 
 ## Features
 
-- **Clean Main Screen**: Focused **Friends Taplist** scrolling window with custom amber scrollbars, live filtering, sorting (**Total**, **Unique**, **Badges**, **Friends**, **Name**) with dynamic gold cell highlights, **Compact** toggle, hover-pausing **Auto-Scroll**, and a click modal for per-friend actions.
+- **Clean Main Screen**: Focused **Friends Taplist** scrolling window with custom amber scrollbars, live filtering, sorting (**Unique**, **Total**, **Badges**, **Friends**, **Name**) with dynamic gold cell highlights, **Compact** toggle, and a click modal for per-friend actions.
 - **Dedicated Search Modal**: Click **Find Friends** (or `Ctrl+K`) for multi-result web URL lookup (username variants + substring matches across tracked friends' public check-in circles).
 - **Server-Side Fallback Only**: No API keys are exposed or accepted in the UI; optional `UNTAPPD_CLIENT_ID` and `UNTAPPD_CLIENT_SECRET` server environment variables can be enabled on Vercel if Untappd ever blocks web requests.
 - **Dual Persistence**: Uses local JSON (`data/friends.json`) when running locally and browser `localStorage` automatically when deployed to Vercel.

@@ -18,8 +18,6 @@ const state = {
   sortBy: 'unique',
   filterText: '',
   compact: false,
-  autoScroll: false,
-  autoScrollHoverPaused: false,
   autoRefreshMs: 0,
   autoRefreshTimer: null,
   lastSyncedAt: null,
@@ -40,7 +38,6 @@ const el = {
   lastSyncedLabel: document.getElementById('lastSyncedLabel'),
   filterInput: document.getElementById('filterInput'),
   sortPills: document.querySelectorAll('.sort-pill'),
-  autoScrollBtn: document.getElementById('autoScrollBtn'),
   compactToggleBtn: document.getElementById('compactToggleBtn'),
   friendsScrollWindow: document.getElementById('friendsScrollWindow'),
   refreshAllBtn: document.getElementById('refreshAllBtn'),
@@ -948,44 +945,6 @@ async function removeFriend(username) {
 }
 
 /* ==========================================================================
-   Taproom Smooth Auto-Scroll Loop
-   ========================================================================== */
-
-let autoScrollRaf = null;
-let lastFrameTs = 0;
-
-function stepAutoScroll(ts) {
-  if (!state.autoScroll) return;
-  if (!lastFrameTs) lastFrameTs = ts;
-  const dt = ts - lastFrameTs;
-  lastFrameTs = ts;
-
-  const box = el.friendsScrollWindow;
-  const maxScroll = box.scrollHeight - box.clientHeight;
-  if (!state.autoScrollHoverPaused && maxScroll > 4) {
-    box.style.scrollBehavior = 'auto';
-    box.scrollTop += (dt * 28) / 1000;
-    if (box.scrollTop >= maxScroll - 1) {
-      box.scrollTop = 0;
-    }
-  }
-  autoScrollRaf = requestAnimationFrame(stepAutoScroll);
-}
-
-function toggleAutoScroll() {
-  state.autoScroll = !state.autoScroll;
-  el.autoScrollBtn.classList.toggle('active', state.autoScroll);
-  if (state.autoScroll) {
-    lastFrameTs = 0;
-    autoScrollRaf = requestAnimationFrame(stepAutoScroll);
-    showToast('Auto-scroll enabled (hover over list to pause)');
-  } else {
-    if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
-    el.friendsScrollWindow.style.scrollBehavior = 'smooth';
-  }
-}
-
-/* ==========================================================================
    Event Wiring & Initialization
    ========================================================================== */
 
@@ -1080,15 +1039,6 @@ el.compactToggleBtn.addEventListener('click', () => {
   state.compact = !state.compact;
   el.compactToggleBtn.classList.toggle('active', state.compact);
   renderRoster();
-});
-
-el.autoScrollBtn.addEventListener('click', toggleAutoScroll);
-
-el.friendsScrollWindow.addEventListener('mouseenter', () => {
-  state.autoScrollHoverPaused = true;
-});
-el.friendsScrollWindow.addEventListener('mouseleave', () => {
-  state.autoScrollHoverPaused = false;
 });
 
 el.friendsScrollWindow.addEventListener('click', (e) => {
