@@ -91,9 +91,9 @@ function formatCompactCheckinTime(dateStr) {
   if (Number.isNaN(d.getTime())) return '—';
   const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
   if (diffSec < 60) return 'Now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
-  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}d`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}d ago`;
   const nowYear = new Date().getFullYear();
   if (d.getFullYear() === nowYear) {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });

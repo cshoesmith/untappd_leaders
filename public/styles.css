@@ -1207,7 +1207,7 @@ body {
 }
 
 .stat-num-time {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 
 .stat-box-active .stat-num {
@@ -1450,7 +1450,7 @@ body {
 }
 
 .friends-scroll-window.compact .stat-num-time {
-  font-size: 0.82rem;
+  font-size: 0.78rem;
 }
 
 /* Empty State */
@@ -2054,7 +2054,7 @@ body {
   }
 
   .stat-num-time {
-    font-size: 0.7rem;
+    font-size: 0.65rem;
   }
 
   .stat-lbl {
@@ -2149,7 +2149,7 @@ body {
   }
 
   .friends-scroll-window.compact .stat-num-time {
-    font-size: 0.66rem;
+    font-size: 0.62rem;
   }
 
   /* Mobile Modal & Search Results */
