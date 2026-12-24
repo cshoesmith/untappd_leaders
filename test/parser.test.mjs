@@ -6,8 +6,10 @@ import path from 'node:path';
 import { normalizeUsername, parseUntappdProfileHtml } from '../src/parser.js';
 import { FriendsStore } from '../src/store.js';
 import { createApp } from '../server.js';
+import { generateUsernameCandidates, searchUntappdProfilesByWeb } from '../src/untappdClient.js';
 import healthHandler from '../api/health.js';
 import lookupHandler from '../api/lookup.js';
+import searchHandler from '../api/search.js';
 
 const SAMPLE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -241,5 +243,41 @@ test('Vercel serverless handlers work for health and invalid lookup validation',
   const badMethodRes = makeRes();
   await lookupHandler({ method: 'DELETE', query: {} }, badMethodRes);
   assert.equal(badMethodRes.out.statusCode, 405);
+
+  const emptySearchRes = makeRes();
+  await searchHandler({ method: 'GET', query: { q: '' } }, emptySearchRes);
+  assert.equal(emptySearchRes.out.statusCode, 400);
+});
+
+test('generateUsernameCandidates creates realistic handle variants', () => {
+  const variants = generateUsernameCandidates('Greg Avola');
+  assert.deepEqual(variants, ['gregavola', 'greg_avola', 'greg.avola', 'greg-avola', 'gavola', 'greg_a']);
+  assert.deepEqual(generateUsernameCandidates('https://untappd.com/user/timm/beers'), ['timm']);
+  assert.deepEqual(generateUsernameCandidates('beer_fan'), ['beer_fan', 'beerfan']);
+});
+
+test('searchUntappdProfilesByWeb returns multiple matching profiles across variants', async () => {
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/user/gregavola')) {
+      return new Response(SAMPLE_HTML, { status: 200 });
+    }
+    if (u.endsWith('/user/greg_avola')) {
+      const altHtml = SAMPLE_HTML
+        .replace(/<p class="username">gregavola<\/p>/, '<p class="username">greg_avola</p>')
+        .replace(/<h1>Greg Avola<\/h1>/, '<h1>Greg Avola Alt</h1>');
+      return new Response(altHtml, { status: 200 });
+    }
+    return new Response('<html><title>Page Not Found | Untappd</title></html>', { status: 404 });
+  };
+
+  const payload = await searchUntappdProfilesByWeb('Greg Avola', { fetchImpl: mockFetch });
+  assert.equal(payload.results.length, 2);
+  assert.deepEqual(
+    payload.results.map((r) => r.username),
+    ['gregavola', 'greg_avola']
+  );
+  assert.equal(payload.results[0].matchType, 'exact');
+  assert.equal(payload.results[1].matchType, 'variant');
 });
 

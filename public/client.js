@@ -1,14 +1,19 @@
 /**
  * Untappd Friends Tracker — Interactive Frontend
- * Supports both Vercel Serverless mode (localStorage persistence + /api/lookup)
+ * Supports both Vercel Serverless mode (localStorage persistence + /api/lookup + /api/search)
  * and local Node server mode (/api/friends JSON persistence).
  */
 
 const STORAGE_KEY = 'untappd_friends_tracker_v1';
+const DIRECTORY_KEY = 'untappd_buddy_directory_v1';
 
 const state = {
   mode: 'serverless', // 'local' | 'serverless' (detected via /api/health)
   friends: [],
+  buddyDirectory: new Map(), // lowercase username -> { username, displayName, avatar, sourceFrom }
+  searchResults: [],
+  searchQuery: '',
+  searchLoading: false,
   sortBy: 'total',
   filterText: '',
   compact: false,
@@ -127,7 +132,7 @@ async function apiJson(url, options = {}) {
 }
 
 /* ==========================================================================
-   Browser localStorage Store (used on Vercel Serverless deployment)
+   Browser localStorage Store & Quiet Buddy Circle Directory (Search-only)
    ========================================================================== */
 
 function readBrowserFriends() {
@@ -148,6 +153,96 @@ function writeBrowserFriends(friends) {
     // Ignore storage quota errors
   }
   return friends;
+}
+
+function loadBuddyDirectory() {
+  try {
+    const raw = localStorage.getItem(DIRECTORY_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (item?.username) {
+            state.buddyDirectory.set(item.username.toLowerCase(), item);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function saveBuddyDirectory() {
+  try {
+    const arr = [...state.buddyDirectory.values()].slice(-500);
+    localStorage.setItem(DIRECTORY_KEY, JSON.stringify(arr));
+  } catch {
+    // Ignore
+  }
+}
+
+function indexDiscoveredFromProfiles(profiles = []) {
+  let changed = false;
+  for (const p of profiles) {
+    if (!p?.username) continue;
+    for (const b of p.discoveredFriends || []) {
+      if (!b?.username) continue;
+      const key = b.username.toLowerCase();
+      if (!state.buddyDirectory.has(key)) {
+        state.buddyDirectory.set(key, {
+          username: b.username,
+          displayName: b.displayName || b.username,
+          avatar: b.avatar || '',
+          sourceFrom: p.username,
+        });
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveBuddyDirectory();
+}
+
+function findLocalCircleMatches(query) {
+  const needle = String(query || '').trim().replace(/^@+/, '').toLowerCase();
+  if (needle.length < 2) return [];
+
+  const tokens = needle.split(/\s+/).filter(Boolean);
+  const trackedSet = new Set(state.friends.map((f) => f.username.toLowerCase()));
+  const matches = [];
+
+  for (const buddy of state.buddyDirectory.values()) {
+    const hay = `${buddy.username} ${buddy.displayName || ''}`.toLowerCase();
+    const ok = tokens.every((t) => hay.includes(t));
+    if (!ok) continue;
+
+    matches.push({
+      username: buddy.username,
+      displayName: buddy.displayName || buddy.username,
+      profileUrl: `https://untappd.com/user/${encodeURIComponent(buddy.username)}`,
+      location: '',
+      avatar: buddy.avatar || '',
+      stats: null,
+      isPrivate: false,
+      matchType: 'circle',
+      matchSource: buddy.sourceFrom ? `From @${buddy.sourceFrom}'s check-ins` : 'From friend circle',
+      alreadyTracked: trackedSet.has(buddy.username.toLowerCase()),
+    });
+  }
+
+  // Prefer prefix matches first, then alphabetical
+  matches.sort((a, b) => {
+    const aStarts =
+      a.username.toLowerCase().startsWith(needle) ||
+      a.displayName.toLowerCase().startsWith(needle);
+    const bStarts =
+      b.username.toLowerCase().startsWith(needle) ||
+      b.displayName.toLowerCase().startsWith(needle);
+    if (aStarts !== bStarts) return aStarts ? -1 : 1;
+    return a.displayName.localeCompare(b.displayName);
+  });
+
+  return matches.slice(0, 25);
 }
 
 function upsertBrowserFriend(profile) {
@@ -448,7 +543,7 @@ function renderRoster() {
         </div>
         <h3>Your Taplist is Empty</h3>
         <p>
-          Click <strong>Find Friends</strong> to look up Untappd members by username or profile URL
+          Click <strong>Find Friends</strong> to search Untappd members by name, username, or profile URL
           and track their avatars and check-in stats here.
         </p>
         <div class="empty-actions">
@@ -483,113 +578,201 @@ function renderRoster() {
 }
 
 /* ==========================================================================
-   Lookup Preview & Friend Actions (Local + Vercel Serverless Dual Mode)
+   Multi-Result Substring Search inside Find Friends Modal
    ========================================================================== */
 
-function renderLookupPreview(profile, alreadyTracked) {
-  el.lookupPreview.className = 'lookup-preview';
-  const initials = getInitials(profile.displayName, profile.username);
+function mergeSearchResults(liveResults = [], localMatches = []) {
+  const trackedSet = new Set(state.friends.map((f) => f.username.toLowerCase()));
+  const seen = new Set();
+  const merged = [];
 
-  el.lookupPreview.innerHTML = `
-    <div class="preview-layout">
-      <div class="preview-user">
-        <div class="avatar-frame" style="width:52px;height:52px">
-          ${
-            profile.avatar
-              ? `<img class="avatar-img" style="width:52px;height:52px" src="${escapeHtml(profile.avatar)}" alt="${escapeHtml(profile.displayName)}" />`
-              : `<div class="avatar-fallback" style="width:52px;height:52px;font-size:1rem">${escapeHtml(initials)}</div>`
-          }
-        </div>
-        <div>
-          <div style="font-weight:700;font-size:1rem;color:var(--untappd-foam)">
-            ${escapeHtml(profile.displayName || profile.username)}
-            ${profile.isPrivate ? '<span class="private-pill" style="margin-left:6px">Private</span>' : ''}
-          </div>
-          <div class="friend-meta">
-            <a class="username-link" href="${escapeHtml(profile.profileUrl)}" target="_blank" rel="noopener noreferrer">@${escapeHtml(profile.username)}</a>
-            ${profile.location ? `<span class="location-tag">${escapeHtml(profile.location)}</span>` : ''}
-          </div>
-        </div>
-      </div>
-
-      <div class="preview-stats">
-        <div class="preview-stat">
-          <strong class="mono gold">${fmtNum(profile.stats?.total)}</strong>
-          <span>Total</span>
-        </div>
-        <div class="preview-stat">
-          <strong class="mono">${fmtNum(profile.stats?.unique)}</strong>
-          <span>Unique</span>
-        </div>
-        <div class="preview-stat">
-          <strong class="mono">${fmtNum(profile.stats?.badges)}</strong>
-          <span>Badges</span>
-        </div>
-        <div class="preview-stat">
-          <strong class="mono">${fmtNum(profile.stats?.friends)}</strong>
-          <span>Friends</span>
-        </div>
-      </div>
-
-      <div class="preview-actions">
-        <button id="confirmAddPreviewBtn" class="btn btn-primary" type="button">
-          ${alreadyTracked ? 'Update Stats' : '+ Add Friend'}
-        </button>
-      </div>
-    </div>
-  `;
-
-  document.getElementById('confirmAddPreviewBtn')?.addEventListener('click', async () => {
-    if (state.mode === 'serverless') {
-      const { saved, friends } = upsertBrowserFriend(profile);
-      state.friends = friends;
-      state.lastSyncedAt = new Date().toISOString();
-      renderRoster();
-      showToast(`Tracking ${saved.displayName || saved.username}`, 'success');
-      el.searchInput.value = '';
-      el.clearSearchBtn.classList.add('hidden');
-      el.lookupPreview.classList.add('hidden');
-      closeSearchModal();
-      return;
-    }
-
-    const ok = await addFriendsByQuery(profile.username);
-    if (ok) {
-      el.lookupPreview.classList.add('hidden');
-      closeSearchModal();
-    }
-  });
+  for (const r of [...liveResults, ...localMatches]) {
+    if (!r?.username) continue;
+    const key = r.username.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push({
+      ...r,
+      alreadyTracked: trackedSet.has(key),
+    });
+  }
+  return merged;
 }
 
-async function handleLookup(rawInput) {
+function renderSearchResults({ liveChecked = false } = {}) {
+  const results = state.searchResults;
+
+  if (!state.searchLoading && results.length === 0 && !liveChecked) {
+    el.lookupPreview.classList.add('hidden');
+    return;
+  }
+
+  el.lookupPreview.className = 'lookup-preview';
+
+  const loadingBanner = state.searchLoading
+    ? `<div class="search-inline-status"><div class="spinner-ring"></div><span>Checking live Untappd profile variants for "${escapeHtml(state.searchQuery)}"…</span></div>`
+    : '';
+
+  if (results.length === 0 && !state.searchLoading) {
+    el.lookupPreview.innerHTML = `
+      <div style="font-size:0.88rem;color:var(--untappd-wheat)">
+        No Untappd profiles matched "<strong>${escapeHtml(state.searchQuery)}</strong>".
+        Try an exact Untappd username or paste a full <code>untappd.com/user/...</code> link.
+      </div>
+    `;
+    return;
+  }
+
+  const headHtml =
+    results.length > 0
+      ? `
+        <div class="search-results-head">
+          <span class="search-results-count">${results.length} ${results.length === 1 ? 'match' : 'matches'}</span>
+          <span>${liveChecked ? 'Live Untappd profiles &amp; friend circle' : 'Instant circle matches · press Search for live web lookup'}</span>
+        </div>
+      `
+      : '';
+
+  const rowsHtml = results
+    .map((r, idx) => {
+      const initials = getInitials(r.displayName, r.username);
+      const isLive = r.matchType === 'exact' || r.matchType === 'variant';
+      const badgeLabel = r.matchType === 'exact' ? 'Exact' : r.matchType === 'variant' ? 'Live Match' : 'Circle';
+      const statsHtml = r.stats
+        ? `
+          <div class="search-result-stats">
+            <span class="mini-stat-pill"><strong>${fmtNum(r.stats.total)}</strong> total</span>
+            <span class="mini-stat-pill">${fmtNum(r.stats.unique)} unique</span>
+          </div>
+        `
+        : '';
+
+      return `
+        <div class="search-result-row">
+          <div class="search-result-user">
+            <div class="avatar-frame" style="width:42px;height:42px">
+              ${
+                r.avatar
+                  ? `<img class="avatar-img" style="width:42px;height:42px" src="${escapeHtml(r.avatar)}" alt="${escapeHtml(r.displayName)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                     <div class="avatar-fallback" style="width:42px;height:42px;font-size:0.85rem;display:none">${escapeHtml(initials)}</div>`
+                  : `<div class="avatar-fallback" style="width:42px;height:42px;font-size:0.85rem">${escapeHtml(initials)}</div>`
+              }
+            </div>
+            <div class="search-result-info">
+              <div class="search-result-name-line">
+                <span class="search-result-name">${escapeHtml(r.displayName || r.username)}</span>
+                <span class="match-badge ${isLive ? '' : 'circle'}">${badgeLabel}</span>
+                ${r.isPrivate ? '<span class="private-pill">Private</span>' : ''}
+              </div>
+              <div class="friend-meta" style="margin-top:2px">
+                <a class="username-link" href="${escapeHtml(r.profileUrl)}" target="_blank" rel="noopener noreferrer">@${escapeHtml(r.username)}</a>
+                <span class="location-tag">${escapeHtml(r.location || r.matchSource || '')}</span>
+              </div>
+            </div>
+          </div>
+          ${statsHtml}
+          <button
+            class="btn ${r.alreadyTracked ? 'btn-secondary' : 'btn-primary'}"
+            type="button"
+            data-add-result-idx="${idx}"
+          >
+            ${r.alreadyTracked ? 'Update' : '+ Add'}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+
+  el.lookupPreview.innerHTML = `${loadingBanner}${headHtml}<div class="search-results-list">${rowsHtml}</div>`;
+}
+
+async function handleMultiSearch(rawInput) {
   const trimmed = rawInput.trim();
   if (!trimmed) return;
 
+  // Comma-separated batch quick add
   if (/[\n,;]/.test(trimmed)) {
     const ok = await addFriendsByQuery(trimmed);
     if (ok) closeSearchModal();
     return;
   }
 
-  el.lookupPreview.className = 'lookup-preview loading';
-  el.lookupPreview.innerHTML = `<div class="spinner-ring"></div><span>Fetching profile from untappd.com…</span>`;
+  state.searchQuery = trimmed;
+  const localMatches = findLocalCircleMatches(trimmed);
+  state.searchResults = mergeSearchResults([], localMatches);
+  state.searchLoading = true;
   el.lookupBtn.disabled = true;
+  renderSearchResults({ liveChecked: false });
 
   try {
-    const data = await apiJson(`/api/lookup?q=${encodeURIComponent(trimmed)}`);
-    const alreadyTracked = state.friends.some(
-      (f) => f.username.toLowerCase() === data.profile.username.toLowerCase()
-    );
-    renderLookupPreview(data.profile, alreadyTracked);
+    const data = await apiJson(`/api/search?q=${encodeURIComponent(trimmed)}`);
+    const liveResults = data.results || [];
+    // Quietly index buddies from any matched live profiles for future modal searches
+    indexDiscoveredFromProfiles(liveResults);
+    const refreshedLocal = findLocalCircleMatches(trimmed);
+    state.searchResults = mergeSearchResults(liveResults, refreshedLocal);
   } catch (err) {
-    el.lookupPreview.className = 'lookup-preview error';
-    el.lookupPreview.textContent = err.message;
+    if (state.searchResults.length === 0) {
+      el.lookupPreview.className = 'lookup-preview error';
+      el.lookupPreview.textContent = err.message;
+      state.searchLoading = false;
+      el.lookupBtn.disabled = false;
+      return;
+    }
+    showToast(err.message, 'error');
   } finally {
+    state.searchLoading = false;
     el.lookupBtn.disabled = false;
+  }
+
+  renderSearchResults({ liveChecked: true });
+}
+
+async function addFromSearchResult(index, btnEl) {
+  const item = state.searchResults[index];
+  if (!item) return;
+
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Adding…';
+  }
+
+  try {
+    // If we already have full live stats from /api/search and we're in serverless mode, save directly!
+    if (state.mode === 'serverless' && item.stats) {
+      const { saved, friends } = upsertBrowserFriend(item);
+      state.friends = friends;
+      state.lastSyncedAt = new Date().toISOString();
+      indexDiscoveredFromProfiles([saved]);
+      renderRoster();
+      showToast(`Tracking ${saved.displayName || saved.username}`, 'success');
+    } else {
+      const ok = await addFriendsByQuery(item.username, { clearInput: false });
+      if (!ok) {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = item.alreadyTracked ? 'Update' : '+ Add';
+        }
+        return;
+      }
+    }
+
+    item.alreadyTracked = true;
+    if (btnEl) {
+      btnEl.className = 'btn btn-secondary';
+      btnEl.textContent = 'Added ✓';
+      btnEl.disabled = false;
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = '+ Add';
+    }
   }
 }
 
-async function addFriendsByQuery(query) {
+async function addFriendsByQuery(query, { clearInput = true } = {}) {
   const trimmed = String(query || '').trim();
   if (!trimmed) return false;
 
@@ -620,6 +803,7 @@ async function addFriendsByQuery(query) {
         throw new Error(errors[0].error);
       }
 
+      indexDiscoveredFromProfiles(added);
       state.lastSyncedAt = new Date().toISOString();
       renderRoster();
       showToast(`Tracking ${added.map((f) => f.displayName || f.username).join(', ')}`, 'success');
@@ -632,6 +816,7 @@ async function addFriendsByQuery(query) {
         body: JSON.stringify({ query: trimmed }),
       });
       state.friends = data.friends || [];
+      indexDiscoveredFromProfiles(state.friends);
       state.lastSyncedAt = new Date().toISOString();
       renderRoster();
 
@@ -642,8 +827,10 @@ async function addFriendsByQuery(query) {
       }
     }
 
-    el.searchInput.value = '';
-    el.clearSearchBtn.classList.add('hidden');
+    if (clearInput) {
+      el.searchInput.value = '';
+      el.clearSearchBtn.classList.add('hidden');
+    }
     return true;
   } catch (err) {
     showToast(err.message, 'error');
@@ -675,6 +862,7 @@ async function refreshSingleFriend(username, btnEl) {
       updatedFriend = data.friend;
     }
 
+    indexDiscoveredFromProfiles([updatedFriend]);
     state.lastSyncedAt = new Date().toISOString();
     renderRoster();
     const delta = updatedFriend?.lastDelta?.total || 0;
@@ -728,6 +916,7 @@ async function refreshAllFriends() {
       if (data.errors?.length) errors.push(...data.errors);
     }
 
+    indexDiscoveredFromProfiles(state.friends);
     state.lastSyncedAt = new Date().toISOString();
     renderRoster();
     showToast(
@@ -824,7 +1013,7 @@ document.addEventListener('keydown', (e) => {
 
 el.searchForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  handleLookup(el.searchInput.value);
+  handleMultiSearch(el.searchInput.value);
 });
 
 el.quickAddBtn.addEventListener('click', async () => {
@@ -837,15 +1026,29 @@ el.quickAddBtn.addEventListener('click', async () => {
   if (ok) closeSearchModal();
 });
 
+// Instant substring matches from tracked circle while typing in the search modal
 el.searchInput.addEventListener('input', () => {
-  el.clearSearchBtn.classList.toggle('hidden', !el.searchInput.value);
+  const val = el.searchInput.value;
+  el.clearSearchBtn.classList.toggle('hidden', !val);
+  state.searchQuery = val.trim();
+  const localMatches = findLocalCircleMatches(val);
+  state.searchResults = mergeSearchResults([], localMatches);
+  renderSearchResults({ liveChecked: false });
 });
 
 el.clearSearchBtn.addEventListener('click', () => {
   el.searchInput.value = '';
   el.clearSearchBtn.classList.add('hidden');
+  state.searchQuery = '';
+  state.searchResults = [];
   el.lookupPreview.classList.add('hidden');
   el.searchInput.focus();
+});
+
+el.lookupPreview.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-add-result-idx]');
+  if (!btn) return;
+  addFromSearchResult(Number(btn.dataset.addResultIdx), btn);
 });
 
 el.filterInput.addEventListener('input', () => {
@@ -954,12 +1157,14 @@ el.apiCandidatesWrap.addEventListener('click', async (e) => {
   if (!btn) return;
   btn.disabled = true;
   btn.textContent = 'Adding…';
-  await addFriendsByQuery(btn.dataset.apiAdd);
+  await addFriendsByQuery(btn.dataset.apiAdd, { clearInput: false });
   btn.textContent = 'Tracked';
 });
 
 // Boot: detect local vs Vercel serverless mode
 async function init() {
+  loadBuddyDirectory();
+
   try {
     const health = await apiJson('/api/health');
     state.mode = health.mode === 'local' ? 'local' : 'serverless';
@@ -974,6 +1179,7 @@ async function init() {
     } else {
       state.friends = readBrowserFriends();
     }
+    indexDiscoveredFromProfiles(state.friends);
     renderRoster();
   } catch (err) {
     showToast(`Could not load saved friends: ${err.message}`, 'error');

@@ -161,3 +161,155 @@ export async function fetchUntappdProfileViaApi(usernameInput, { clientId, clien
     fetchedAt: new Date().toISOString(),
   };
 }
+
+/**
+ * Generates candidate Untappd usernames from a free-text query or profile URL.
+ * E.g. "Greg Avola" -> ["gregavola", "greg_avola", "greg.avola", "greg-avola", "gavola"]
+ */
+export function generateUsernameCandidates(input) {
+  if (!input || typeof input !== 'string') return [];
+  const raw = input.trim();
+  if (!raw) return [];
+
+  // Direct profile URL -> only check that exact username
+  const directUrlMatch = raw.match(/(?:https?:\/\/)?(?:www\.)?untappd\.com\/user\/([A-Za-z0-9._-]+)/i);
+  if (directUrlMatch) {
+    return [directUrlMatch[1]];
+  }
+
+  const cleaned = raw.replace(/^@+/, '').trim();
+  const seen = new Set();
+  const out = [];
+  const push = (candidate) => {
+    const norm = normalizeUsername(candidate);
+    if (!norm) return;
+    const key = norm.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(norm);
+    }
+  };
+
+  // Exact single-token query
+  if (!/\s/.test(cleaned)) {
+    push(cleaned);
+    // If underscore/dot/hyphen separated, also try joined version
+    if (/[._-]/.test(cleaned)) {
+      push(cleaned.replace(/[._-]+/g, ''));
+    }
+    return out.slice(0, 6);
+  }
+
+  // Multi-word name -> realistic Untappd handle variants
+  const words = cleaned
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean);
+
+  if (words.length >= 2) {
+    const first = words[0];
+    const last = words[words.length - 1];
+    push(words.join(''));
+    push(words.join('_'));
+    push(words.join('.'));
+    push(words.join('-'));
+    if (first.length > 0 && last.length > 1) {
+      push(`${first[0]}${last}`);
+      push(`${first}_${last[0]}`);
+    }
+  } else if (words.length === 1) {
+    push(words[0]);
+  }
+
+  return out.slice(0, 6);
+}
+
+/**
+ * Multi-result web-URL search:
+ * 1. Probes smart username variants in parallel on https://untappd.com/user/<candidate>.
+ * 2. Substring-matches any buddies discovered on the probed profiles' public check-ins.
+ */
+export async function searchUntappdProfilesByWeb(query, { apiCreds = null, fetchImpl = fetch } = {}) {
+  const trimmed = String(query || '').trim();
+  if (!trimmed) {
+    const err = new Error('Enter a name, username, or Untappd profile URL to search.');
+    err.code = 'INVALID_USERNAME';
+    throw err;
+  }
+
+  const candidates = generateUsernameCandidates(trimmed);
+  const needle = trimmed.replace(/^@+/, '').toLowerCase();
+
+  const settled = await Promise.allSettled(
+    candidates.map(async (candidate) => {
+      try {
+        return await fetchUntappdProfileByWeb(candidate, fetchImpl);
+      } catch (webErr) {
+        if (
+          apiCreds?.clientId &&
+          apiCreds?.clientSecret &&
+          webErr.code !== 'NOT_FOUND' &&
+          webErr.code !== 'INVALID_USERNAME'
+        ) {
+          return fetchUntappdProfileViaApi(candidate, apiCreds, fetchImpl);
+        }
+        throw webErr;
+      }
+    })
+  );
+
+  const results = [];
+  const seen = new Set();
+
+  for (let i = 0; i < settled.length; i++) {
+    const item = settled[i];
+    if (item.status !== 'fulfilled' || !item.value) continue;
+    const profile = item.value;
+    const key = profile.username.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const isExact =
+      key === needle ||
+      key === needle.replace(/\s+/g, '') ||
+      (profile.displayName || '').toLowerCase() === needle;
+
+    results.push({
+      ...profile,
+      matchType: isExact ? 'exact' : 'variant',
+      matchSource: 'Live Untappd profile',
+    });
+
+    // Also include substring-matching buddies spotted on this matched profile's public check-ins
+    for (const buddy of profile.discoveredFriends || []) {
+      const bKey = buddy.username.toLowerCase();
+      if (seen.has(bKey)) continue;
+      const hay = `${buddy.username} ${buddy.displayName || ''}`.toLowerCase();
+      if (needle.length >= 2 && hay.includes(needle)) {
+        seen.add(bKey);
+        results.push({
+          username: buddy.username,
+          displayName: buddy.displayName || buddy.username,
+          profileUrl: buildProfileUrl(buddy.username),
+          location: '',
+          avatar: buddy.avatar || '',
+          flair: '',
+          coverPhoto: '',
+          isPrivate: false,
+          stats: null,
+          latestCheckin: null,
+          discoveredFriends: [],
+          matchType: 'circle',
+          matchSource: `Spotted on @${profile.username}'s check-ins`,
+        });
+      }
+    }
+  }
+
+  return {
+    query: trimmed,
+    candidatesChecked: candidates,
+    results,
+  };
+}

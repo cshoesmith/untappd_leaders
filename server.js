@@ -8,6 +8,7 @@ import {
   fetchUntappdFriendsViaApi,
   fetchUntappdProfileByWeb,
   fetchUntappdProfileViaApi,
+  searchUntappdProfilesByWeb,
 } from './src/untappdClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -120,6 +121,25 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       // List all tracked friends
       if (method === 'GET' && pathname === '/api/friends') {
         return sendJson(res, 200, { friends: store.readAll() });
+      }
+
+      // Multi-result web search (username variants + circle substring matches)
+      if (method === 'GET' && pathname === '/api/search') {
+        const q = url.searchParams.get('q') || '';
+        const envCreds =
+          process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
+            ? {
+                clientId: process.env.UNTAPPD_CLIENT_ID,
+                clientSecret: process.env.UNTAPPD_CLIENT_SECRET,
+              }
+            : null;
+        const payload = await searchUntappdProfilesByWeb(q, { apiCreds: envCreds, fetchImpl });
+        const trackedSet = new Set(store.readAll().map((f) => f.username.toLowerCase()));
+        payload.results = payload.results.map((r) => ({
+          ...r,
+          alreadyTracked: trackedSet.has(r.username.toLowerCase()),
+        }));
+        return sendJson(res, 200, payload);
       }
 
       // Live lookup preview via web URL (does not add until user confirms)
