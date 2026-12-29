@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { FriendsStore } from './src/store.js';
 import { normalizeUsername } from './src/parser.js';
 import {
+  commentUntappdCheckin,
   exchangeProxyTokenCode,
   fetchAuthenticatedUserFriendsPage,
   fetchAuthenticatedUserInfo,
@@ -170,6 +171,19 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
         const body = await readJsonBody(req);
         const token = userToken || String(body.access_token || '').trim();
         const result = await toastUntappdCheckin(body.checkin_id || body.checkinId, token, fetchImpl);
+        return sendJson(res, 200, result);
+      }
+
+      // Post a comment on an Untappd check-in
+      if (method === 'POST' && pathname === '/api/comment') {
+        const body = await readJsonBody(req);
+        const token = userToken || String(body.access_token || '').trim();
+        const result = await commentUntappdCheckin(
+          body.checkin_id || body.checkinId,
+          body.comment,
+          token,
+          fetchImpl
+        );
         return sendJson(res, 200, result);
       }
 

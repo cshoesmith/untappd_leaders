@@ -466,6 +466,91 @@ export async function toastUntappdCheckin(checkinId, accessToken, fetchImpl = fe
 }
 
 /**
+ * Posts a comment on an Untappd check-in using the user's OAuth access_token.
+ * Tries /v4/checkin/addcomment/{id} and falls back to /v4/checkin/add_comment/{id} on 404.
+ */
+export async function commentUntappdCheckin(checkinId, commentText, accessToken, fetchImpl = fetch) {
+  const id = String(checkinId || '').replace(/[^0-9]/g, '');
+  if (!id) {
+    const err = new Error('Missing or invalid checkin_id.');
+    err.code = 'INVALID_CHECKIN_ID';
+    throw err;
+  }
+  const comment = String(commentText || '').trim();
+  if (!comment) {
+    const err = new Error('Please enter a comment.');
+    err.code = 'INVALID_COMMENT';
+    throw err;
+  }
+  if (comment.length > 140) {
+    const err = new Error('Untappd comments must be 140 characters or fewer.');
+    err.code = 'INVALID_COMMENT';
+    throw err;
+  }
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    const err = new Error('Sign in with Untappd to comment on check-ins.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const paths = ['addcomment', 'add_comment'];
+  let res = null;
+  let payload = null;
+
+  for (let i = 0; i < paths.length; i++) {
+    const endpoint = `https://api.untappd.com/v4/checkin/${paths[i]}/${encodeURIComponent(id)}?access_token=${encodeURIComponent(token)}`;
+    const body = new URLSearchParams({ comment });
+    res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await res.text();
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+
+    // Retry alternate path only on 404
+    if (res.status === 404 && i + 1 < paths.length) {
+      continue;
+    }
+    break;
+  }
+
+  if (res.status === 401) {
+    const err = new Error('Untappd session expired. Please sign in again.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  if (res.status === 429) {
+    const err = new Error('Untappd API rate limit reached (100 calls/hr).');
+    err.code = 'RATE_LIMITED';
+    throw err;
+  }
+  if (!res.ok || payload?.meta?.code !== 200) {
+    const detail = payload?.meta?.error_detail || `HTTP ${res.status}`;
+    const err = new Error(`Could not post comment: ${detail}`);
+    err.code = 'API_ERROR';
+    throw err;
+  }
+
+  const resp = payload.response || {};
+  return {
+    ok: true,
+    checkinId: id,
+    comment,
+    commentCount: Number(resp.comments?.total_count ?? resp.comments?.count ?? 0),
+  };
+}
+
+/**
  * Generates candidate Untappd usernames from a free-text query or profile URL.
  * E.g. "Greg Avola" -> ["gregavola", "greg_avola", "greg.avola", "greg-avola", "gavola"]
  */

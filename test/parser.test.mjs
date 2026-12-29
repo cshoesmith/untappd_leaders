@@ -7,6 +7,7 @@ import { normalizeUsername, parseUntappdProfileHtml } from '../src/parser.js';
 import { FriendsStore } from '../src/store.js';
 import { createApp } from '../server.js';
 import {
+  commentUntappdCheckin,
   exchangeProxyTokenCode,
   fetchAuthenticatedUserFriendsPage,
   fetchUntappdProfileWithToken,
@@ -20,6 +21,7 @@ import searchHandler from '../api/search.js';
 import authExchangeHandler from '../api/auth-exchange.js';
 import myFriendsHandler from '../api/my-friends.js';
 import toastHandler from '../api/toast.js';
+import commentHandler from '../api/comment.js';
 
 const SAMPLE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -408,5 +410,59 @@ test('OAuth proxy exchange, friends page, and private profile token helpers work
   const badToastRes = makeRes();
   await toastHandler({ method: 'POST', headers: {}, body: { checkin_id: '123' } }, badToastRes);
   assert.equal(badToastRes.out.statusCode, 401);
+
+  // Comment helper & handler tests (happy path + 404 fallback + validation)
+  const commentMockFetch = async (url, init) => {
+    assert.equal(init.method, 'POST');
+    assert.ok(String(url).includes('/v4/checkin/addcomment/988496714?access_token=tok_123'));
+    assert.equal(init.body, 'comment=Looks+delicious%21');
+    return new Response(
+      JSON.stringify({
+        meta: { code: 200 },
+        response: { comments: { total_count: 3 } },
+      }),
+      { status: 200 }
+    );
+  };
+  const commentResult = await commentUntappdCheckin('988496714', 'Looks delicious!', 'tok_123', commentMockFetch);
+  assert.equal(commentResult.ok, true);
+  assert.equal(commentResult.checkinId, '988496714');
+  assert.equal(commentResult.commentCount, 3);
+
+  const fallbackCalls = [];
+  const commentFallbackFetch = async (url) => {
+    fallbackCalls.push(String(url));
+    if (String(url).includes('/addcomment/')) {
+      return new Response('{}', { status: 404 });
+    }
+    return new Response(
+      JSON.stringify({ meta: { code: 200 }, response: { comments: { count: 1 } } }),
+      { status: 200 }
+    );
+  };
+  const fallbackResult = await commentUntappdCheckin('988496714', 'Nice pour', 'tok_123', commentFallbackFetch);
+  assert.equal(fallbackResult.ok, true);
+  assert.equal(fallbackCalls.length, 2);
+  assert.ok(fallbackCalls[1].includes('/v4/checkin/add_comment/988496714'));
+
+  await assert.rejects(
+    () => commentUntappdCheckin('988496714', '   ', 'tok_123', commentMockFetch),
+    (err) => err.code === 'INVALID_COMMENT'
+  );
+  await assert.rejects(
+    () => commentUntappdCheckin('988496714', 'a'.repeat(141), 'tok_123', commentMockFetch),
+    (err) => err.code === 'INVALID_COMMENT'
+  );
+
+  const unauthCommentRes = makeRes();
+  await commentHandler({ method: 'POST', headers: {}, body: { checkin_id: '123', comment: 'Hi' } }, unauthCommentRes);
+  assert.equal(unauthCommentRes.out.statusCode, 401);
+
+  const emptyCommentRes = makeRes();
+  await commentHandler(
+    { method: 'POST', headers: { 'x-untappd-token': 'tok_123' }, body: { checkin_id: '123', comment: '' } },
+    emptyCommentRes
+  );
+  assert.equal(emptyCommentRes.out.statusCode, 400);
 });
 

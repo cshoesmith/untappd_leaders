@@ -31,6 +31,7 @@ const state = {
   searchQuery: '',
   searchLoading: false,
   selectedFriendUsername: null,
+  commentTarget: null,
   sortBy: 'unique',
   filterText: '',
   viewMode: 'expanded', // 'compact' | 'expanded' | 'max'
@@ -78,6 +79,14 @@ const el = {
   modalRefreshFriendBtn: document.getElementById('modalRefreshFriendBtn'),
   modalOpenUntappdBtn: document.getElementById('modalOpenUntappdBtn'),
   modalDeleteFriendBtn: document.getElementById('modalDeleteFriendBtn'),
+  commentModal: document.getElementById('commentModal'),
+  closeCommentModalBtn: document.getElementById('closeCommentModalBtn'),
+  commentContext: document.getElementById('commentContext'),
+  commentForm: document.getElementById('commentForm'),
+  commentInput: document.getElementById('commentInput'),
+  commentCharCount: document.getElementById('commentCharCount'),
+  cancelCommentBtn: document.getElementById('cancelCommentBtn'),
+  submitCommentBtn: document.getElementById('submitCommentBtn'),
   toastStack: document.getElementById('toastStack'),
 };
 
@@ -255,9 +264,16 @@ function renderRecentBeersHtml(friend, { showCheers = false, maxCount = 5, showH
         : count > 0
           ? `Send Cheers on Untappd (${count})`
           : 'Send Cheers on Untappd';
-      const cheersBtnHtml =
+      const commented = Boolean(b.commentedByMe);
+      const commentTooltip = commented
+        ? 'Commented · Add another comment on Untappd'
+        : 'Add a comment on Untappd';
+      const actionsHtml =
         showCheers && b.id
-          ? `<button class="cheers-btn ${toasted ? 'cheersed' : ''}" type="button" data-cheers-id="${escapeHtml(b.id)}" data-cheers-user="${escapeHtml(friend.username)}" title="${escapeHtml(cheersTooltip)}">🍻 <span>Cheers</span></button>`
+          ? `<div class="beer-row-actions">
+              <button class="cheers-btn ${toasted ? 'cheersed' : ''}" type="button" data-cheers-id="${escapeHtml(b.id)}" data-cheers-user="${escapeHtml(friend.username)}" title="${escapeHtml(cheersTooltip)}">🍻 <span>Cheers</span></button>
+              <button class="comment-btn ${commented ? 'commented' : ''}" type="button" data-comment-id="${escapeHtml(b.id)}" data-comment-user="${escapeHtml(friend.username)}" title="${escapeHtml(commentTooltip)}" aria-label="${escapeHtml(commentTooltip)}">💬</button>
+            </div>`
           : '';
 
       return `
@@ -278,7 +294,7 @@ function renderRecentBeersHtml(friend, { showCheers = false, maxCount = 5, showH
           <div class="beer-row-right">
             ${renderCapRating(b.rating)}
             ${b.createdAt ? `<span class="checkin-time">${escapeHtml(formatCompactCheckinTime(b.createdAt))}</span>` : ''}
-            ${cheersBtnHtml}
+            ${actionsHtml}
           </div>
         </div>
       `;
@@ -347,6 +363,144 @@ async function handleCheersClick(checkinId, username, btnEl) {
   } catch (err) {
     showToast(err.message, 'error');
     if (btnEl) btnEl.disabled = false;
+  }
+}
+
+function findCheckinContext(checkinId, username) {
+  const targetId = String(checkinId || '');
+  const friend =
+    state.friends.find(
+      (f) => username && f.username.toLowerCase() === String(username).toLowerCase()
+    ) ||
+    state.friends.find(
+      (f) =>
+        (f.latestCheckin && String(f.latestCheckin.id) === targetId) ||
+        (Array.isArray(f.recentCheckins) &&
+          f.recentCheckins.some((c) => String(c.id) === targetId))
+    );
+
+  let checkin = null;
+  if (friend) {
+    if (Array.isArray(friend.recentCheckins)) {
+      checkin = friend.recentCheckins.find((c) => String(c.id) === targetId) || null;
+    }
+    if (!checkin && friend.latestCheckin && String(friend.latestCheckin.id) === targetId) {
+      checkin = friend.latestCheckin;
+    }
+  }
+
+  return {
+    checkinId: targetId,
+    username: friend?.username || username || '',
+    friendName: friend?.displayName || friend?.username || username || 'Friend',
+    beerName: checkin?.beerName || 'Check-in',
+    breweryName: checkin?.breweryName || '',
+    beerLabel: checkin?.beerLabel || '',
+  };
+}
+
+function updateCommentCharCount() {
+  const len = (el.commentInput?.value || '').length;
+  if (el.commentCharCount) {
+    el.commentCharCount.textContent = `${len} / 140`;
+    el.commentCharCount.classList.toggle('near-limit', len >= 120);
+  }
+}
+
+function openCommentModal(checkinId, username) {
+  if (!isSignedIn()) {
+    showToast('Sign in with Untappd to comment on check-ins.', 'error');
+    return;
+  }
+  if (!checkinId) return;
+
+  const ctx = findCheckinContext(checkinId, username);
+  state.commentTarget = ctx;
+
+  el.commentContext.innerHTML = `
+    ${ctx.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(ctx.beerLabel)}" alt="" />` : ''}
+    <div class="comment-context-meta">
+      <div class="comment-context-beer">${escapeHtml(ctx.beerName)}</div>
+      <div class="comment-context-sub">${escapeHtml([ctx.breweryName, `by ${ctx.friendName}`].filter(Boolean).join(' · '))}</div>
+    </div>
+  `;
+
+  el.commentInput.value = '';
+  updateCommentCharCount();
+  el.submitCommentBtn.disabled = false;
+  el.submitCommentBtn.textContent = 'Post Comment';
+  el.commentModal.classList.remove('hidden');
+  setTimeout(() => {
+    el.commentInput.focus();
+  }, 20);
+}
+
+function closeCommentModal() {
+  state.commentTarget = null;
+  el.commentModal.classList.add('hidden');
+}
+
+async function handleCommentSubmit(e) {
+  e.preventDefault();
+  if (!state.commentTarget) return;
+
+  const text = el.commentInput.value.trim();
+  if (!text) {
+    el.commentInput.focus();
+    return;
+  }
+  if (text.length > 140) {
+    showToast('Untappd comments are limited to 140 characters.', 'error');
+    return;
+  }
+
+  const { checkinId, username } = state.commentTarget;
+  el.submitCommentBtn.disabled = true;
+  el.submitCommentBtn.textContent = 'Posting…';
+
+  try {
+    const res = await apiJson('/api/comment', {
+      method: 'POST',
+      body: JSON.stringify({ checkin_id: checkinId, comment: text }),
+    });
+
+    for (const f of state.friends) {
+      if (username && f.username.toLowerCase() !== username.toLowerCase()) continue;
+      if (f.latestCheckin && String(f.latestCheckin.id) === String(checkinId)) {
+        f.latestCheckin.commentedByMe = true;
+        if (res.commentCount) f.latestCheckin.commentCount = res.commentCount;
+      }
+      if (Array.isArray(f.recentCheckins)) {
+        for (const c of f.recentCheckins) {
+          if (String(c.id) === String(checkinId)) {
+            c.commentedByMe = true;
+            if (res.commentCount) c.commentCount = res.commentCount;
+          }
+        }
+      }
+    }
+
+    if (state.mode === 'serverless') {
+      writeBrowserFriends(state.friends);
+    }
+
+    renderRoster();
+    if (
+      state.selectedFriendUsername &&
+      (!username || state.selectedFriendUsername.toLowerCase() === username.toLowerCase())
+    ) {
+      const selected = state.friends.find(
+        (f) => f.username.toLowerCase() === state.selectedFriendUsername.toLowerCase()
+      );
+      if (selected) renderFriendActionModal(selected);
+    }
+
+    closeCommentModal();
+    showToast('Comment posted on Untappd! 💬', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    el.submitCommentBtn.disabled = false;
+    el.submitCommentBtn.textContent = 'Post Comment';
   }
 }
 
@@ -1551,7 +1705,8 @@ el.searchModal.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (!el.accountModal.classList.contains('hidden')) closeAccountModal();
+    if (!el.commentModal.classList.contains('hidden')) closeCommentModal();
+    else if (!el.accountModal.classList.contains('hidden')) closeAccountModal();
     else if (!el.friendActionModal.classList.contains('hidden')) closeFriendActionModal();
     else if (!el.searchModal.classList.contains('hidden')) closeSearchModal();
   }
@@ -1674,6 +1829,12 @@ el.friendsScrollWindow.addEventListener('click', (e) => {
     handleCheersClick(cheersBtn.dataset.cheersId, cheersBtn.dataset.cheersUser, cheersBtn);
     return;
   }
+  const commentBtn = e.target.closest('[data-comment-id]');
+  if (commentBtn) {
+    e.stopPropagation();
+    openCommentModal(commentBtn.dataset.commentId, commentBtn.dataset.commentUser);
+    return;
+  }
   if (e.target.closest('a')) return;
   const card = e.target.closest('.friend-card[data-username]');
   if (card) {
@@ -1686,8 +1847,28 @@ el.friendActionBeers?.addEventListener('click', (e) => {
   if (cheersBtn) {
     e.stopPropagation();
     handleCheersClick(cheersBtn.dataset.cheersId, cheersBtn.dataset.cheersUser, cheersBtn);
+    return;
+  }
+  const commentBtn = e.target.closest('[data-comment-id]');
+  if (commentBtn) {
+    e.stopPropagation();
+    openCommentModal(commentBtn.dataset.commentId, commentBtn.dataset.commentUser);
   }
 });
+
+el.closeCommentModalBtn.addEventListener('click', closeCommentModal);
+el.cancelCommentBtn.addEventListener('click', closeCommentModal);
+el.commentModal.addEventListener('click', (e) => {
+  if (e.target === el.commentModal) closeCommentModal();
+});
+el.commentInput.addEventListener('input', updateCommentCharCount);
+el.commentInput.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    el.commentForm.requestSubmit();
+  }
+});
+el.commentForm.addEventListener('submit', handleCommentSubmit);
 
 el.friendsScrollWindow.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
