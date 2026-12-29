@@ -956,6 +956,36 @@ body {
   color: #15120d;
 }
 
+.view-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.view-pill {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--untappd-wheat);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.view-pill:hover {
+  color: var(--untappd-foam);
+}
+
+.view-pill.active {
+  background: rgba(255, 192, 0, 0.2);
+  color: var(--untappd-gold);
+}
+
 /* Scrolling Viewport Container */
 .scroll-viewport-shell {
   position: relative;
@@ -1556,41 +1586,41 @@ body {
 }
 
 /* Compact Mode */
-.friends-scroll-window.compact {
+.friends-scroll-window.view-compact {
   gap: 9px;
 }
 
-.friends-scroll-window.compact .friend-card {
+.friends-scroll-window.view-compact .friend-card {
   padding: 10px 14px;
 }
 
-.friends-scroll-window.compact .avatar-frame,
-.friends-scroll-window.compact .avatar-img,
-.friends-scroll-window.compact .avatar-fallback {
+.friends-scroll-window.view-compact .avatar-frame,
+.friends-scroll-window.view-compact .avatar-img,
+.friends-scroll-window.view-compact .avatar-fallback {
   width: 44px;
   height: 44px;
 }
 
-.friends-scroll-window.compact .avatar-flair {
+.friends-scroll-window.view-compact .avatar-flair {
   width: 18px;
   height: 18px;
 }
 
-.friends-scroll-window.compact .latest-checkin,
-.friends-scroll-window.compact .recent-beers-section,
-.friends-scroll-window.compact .ratio-wrap {
+.friends-scroll-window.view-compact .latest-checkin,
+.friends-scroll-window.view-compact .recent-beers-section,
+.friends-scroll-window.view-compact .ratio-wrap {
   display: none;
 }
 
-.friends-scroll-window.compact .stat-box {
+.friends-scroll-window.view-compact .stat-box {
   padding: 6px 8px;
 }
 
-.friends-scroll-window.compact .stat-num {
+.friends-scroll-window.view-compact .stat-num {
   font-size: 0.94rem;
 }
 
-.friends-scroll-window.compact .stat-num-time {
+.friends-scroll-window.view-compact .stat-num-time {
   font-size: 0.78rem;
 }
 
@@ -2097,6 +2127,18 @@ body {
     text-align: center;
   }
 
+  .view-pills {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .view-pill {
+    flex: 1;
+    padding: 5px 6px;
+    font-size: 0.72rem;
+    text-align: center;
+  }
+
   .btn-chip {
     padding: 5px 8px;
     font-size: 0.72rem;
@@ -2298,30 +2340,30 @@ body {
   }
 
   /* Compact Mode on Mobile */
-  .friends-scroll-window.compact {
+  .friends-scroll-window.view-compact {
     gap: 6px;
   }
 
-  .friends-scroll-window.compact .friend-card {
+  .friends-scroll-window.view-compact .friend-card {
     padding: 8px 10px;
   }
 
-  .friends-scroll-window.compact .avatar-frame,
-  .friends-scroll-window.compact .avatar-img,
-  .friends-scroll-window.compact .avatar-fallback {
+  .friends-scroll-window.view-compact .avatar-frame,
+  .friends-scroll-window.view-compact .avatar-img,
+  .friends-scroll-window.view-compact .avatar-fallback {
     width: 34px;
     height: 34px;
   }
 
-  .friends-scroll-window.compact .stat-box {
+  .friends-scroll-window.view-compact .stat-box {
     padding: 4px 3px;
   }
 
-  .friends-scroll-window.compact .stat-num {
+  .friends-scroll-window.view-compact .stat-num {
     font-size: 0.74rem;
   }
 
-  .friends-scroll-window.compact .stat-num-time {
+  .friends-scroll-window.view-compact .stat-num-time {
     font-size: 0.62rem;
   }
 

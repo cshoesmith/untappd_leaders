@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css?v=17" />
+  <link rel="stylesheet" href="/styles.css?v=18" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -115,9 +115,11 @@
             <button class="sort-pill" data-sort="last" type="button">Last Beer</button>
           </div>
 
-          <button id="compactToggleBtn" class="btn btn-chip" type="button" title="Toggle compact card layout">
-            <span>Compact</span>
-          </button>
+          <div class="view-pills" role="group" aria-label="Card detail level">
+            <button class="view-pill" data-view="compact" type="button" title="Compact cards (stats only)">Compact</button>
+            <button class="view-pill active" data-view="expanded" type="button" title="Expanded cards (latest beer)">Expanded</button>
+            <button class="view-pill" data-view="max" type="button" title="Max expanded cards (last 5 beers)">Max</button>
+          </div>
         </div>
       </div>
 
@@ -265,6 +267,6 @@
   <!-- Toast Notification Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/client.js?v=17"></script>
+  <script type="module" src="/client.js?v=18"></script>
 </body>
 </html>

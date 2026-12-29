@@ -10,6 +10,7 @@ const AUTH_TOKEN_KEY = 'untappd_oauth_token_v1';
 const AUTH_USER_KEY = 'untappd_oauth_user_v1';
 const AUTH_PROVIDER_KEY = 'untappd_oauth_provider_v1';
 const MY_FRIENDS_KEY = 'untappd_my_friends_v1';
+const VIEW_MODE_KEY = 'untappd_view_mode_v1';
 
 const OAUTH_PROXIES = [
   { id: 'shoeys', label: 'Shoeys Proxy', baseUrl: 'https://utpd-oauth.craftbeers.app' },
@@ -32,7 +33,7 @@ const state = {
   selectedFriendUsername: null,
   sortBy: 'unique',
   filterText: '',
-  compact: false,
+  viewMode: 'expanded', // 'compact' | 'expanded' | 'max'
   autoRefreshMs: 0,
   autoRefreshTimer: null,
   lastSyncedAt: null,
@@ -54,7 +55,7 @@ const el = {
   lastSyncedLabel: document.getElementById('lastSyncedLabel'),
   filterInput: document.getElementById('filterInput'),
   sortPills: document.querySelectorAll('.sort-pill'),
-  compactToggleBtn: document.getElementById('compactToggleBtn'),
+  viewPills: document.querySelectorAll('.view-pill'),
   friendsScrollWindow: document.getElementById('friendsScrollWindow'),
   refreshAllBtn: document.getElementById('refreshAllBtn'),
   autoRefreshSelect: document.getElementById('autoRefreshSelect'),
@@ -238,8 +239,8 @@ function getFriendRecentBeers(friend) {
   return [];
 }
 
-function renderRecentBeersHtml(friend, { showCheers = false } = {}) {
-  const beers = getFriendRecentBeers(friend);
+function renderRecentBeersHtml(friend, { showCheers = false, maxCount = 5, showHeading = true } = {}) {
+  const beers = getFriendRecentBeers(friend).slice(0, maxCount);
   if (beers.length === 0) return '';
   const profileUrl = friend.profileUrl || `https://untappd.com/user/${encodeURIComponent(friend.username)}`;
 
@@ -278,9 +279,13 @@ function renderRecentBeersHtml(friend, { showCheers = false } = {}) {
     })
     .join('');
 
+  const headingHtml = showHeading
+    ? `<div class="recent-beers-title">Last ${beers.length} ${beers.length === 1 ? 'Beer' : 'Beers'}</div>`
+    : '';
+
   return `
     <div class="recent-beers-section">
-      <div class="recent-beers-title">Last ${beers.length} ${beers.length === 1 ? 'Beer' : 'Beers'}</div>
+      ${headingHtml}
       <div class="recent-beers-list">${rows}</div>
     </div>
   `;
@@ -977,31 +982,40 @@ function renderFriendCard(friend, rank) {
     ? `${latest.beerName ? `${latest.beerName} · ` : ''}${latest.createdAt}`
     : 'No recent public check-in';
   const signedIn = isSignedIn();
-  const beersFooterHtml = signedIn
-    ? renderRecentBeersHtml(friend, { showCheers: true })
-    : latest && latest.beerName
-      ? `
-        <div class="latest-checkin">
-          <div class="latest-beer">
-            ${latest.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(latest.beerLabel)}" alt="" loading="lazy" />` : ''}
-            <div class="beer-copy">
-              <div class="beer-title">
-                <a href="${escapeHtml(latest.url || profileUrl)}" target="_blank" rel="noopener noreferrer">
-                  ${escapeHtml(latest.beerName)}
-                </a>
-              </div>
-              <div class="beer-sub">
-                ${escapeHtml([latest.breweryName, latest.venueName ? `@ ${latest.venueName}` : '', latest.servingStyle].filter(Boolean).join(' · '))}
+  let beersFooterHtml = '';
+  if (state.viewMode === 'max') {
+    beersFooterHtml = renderRecentBeersHtml(friend, {
+      showCheers: signedIn,
+      maxCount: 5,
+      showHeading: true,
+    });
+  } else if (state.viewMode === 'expanded') {
+    beersFooterHtml = signedIn
+      ? renderRecentBeersHtml(friend, { showCheers: true, maxCount: 1, showHeading: false })
+      : latest && latest.beerName
+        ? `
+          <div class="latest-checkin">
+            <div class="latest-beer">
+              ${latest.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(latest.beerLabel)}" alt="" loading="lazy" />` : ''}
+              <div class="beer-copy">
+                <div class="beer-title">
+                  <a href="${escapeHtml(latest.url || profileUrl)}" target="_blank" rel="noopener noreferrer">
+                    ${escapeHtml(latest.beerName)}
+                  </a>
+                </div>
+                <div class="beer-sub">
+                  ${escapeHtml([latest.breweryName, latest.venueName ? `@ ${latest.venueName}` : '', latest.servingStyle].filter(Boolean).join(' · '))}
+                </div>
               </div>
             </div>
+            <div class="latest-meta">
+              ${renderCapRating(latest.rating)}
+              ${latest.createdAt ? `<span class="checkin-time">${escapeHtml(formatRelativeTime(latest.createdAt))}</span>` : ''}
+            </div>
           </div>
-          <div class="latest-meta">
-            ${renderCapRating(latest.rating)}
-            ${latest.createdAt ? `<span class="checkin-time">${escapeHtml(formatRelativeTime(latest.createdAt))}</span>` : ''}
-          </div>
-        </div>
-      `
-      : '';
+        `
+        : '';
+  }
 
   return `
     <article class="friend-card ${rank === 1 ? 'rank-1' : ''}" data-username="${escapeHtml(friend.username)}" tabindex="0" role="button" aria-label="Options for ${escapeHtml(friend.displayName || friend.username)}">
@@ -1069,7 +1083,9 @@ function renderFriendCard(friend, rank) {
 
 function renderRoster() {
   el.rosterCountPill.textContent = fmtNum(state.friends.length);
-  el.friendsScrollWindow.classList.toggle('compact', state.compact);
+  el.friendsScrollWindow.classList.toggle('view-compact', state.viewMode === 'compact');
+  el.friendsScrollWindow.classList.toggle('view-max', state.viewMode === 'max');
+  el.viewPills.forEach((p) => p.classList.toggle('active', p.dataset.view === state.viewMode));
 
   if (state.friends.length === 0) {
     el.lastSyncedLabel.textContent = 'Ready to track';
@@ -1460,10 +1476,11 @@ async function refreshAllFriends() {
 
     if (state.mode === 'serverless') {
       const list = [...state.friends];
+      const modeParam = isSignedIn() && list.length <= 25 ? '&mode=api' : '';
       for (let i = 0; i < list.length; i++) {
         if (i > 0) await sleep(350);
         try {
-          const data = await apiJson(`/api/lookup?q=${encodeURIComponent(list[i].username)}`);
+          const data = await apiJson(`/api/lookup?q=${encodeURIComponent(list[i].username)}${modeParam}`);
           const res = upsertBrowserFriend(data.profile);
           state.friends = res.friends;
           refreshedCount += 1;
@@ -1630,10 +1647,18 @@ el.sortPills.forEach((pill) => {
   });
 });
 
-el.compactToggleBtn.addEventListener('click', () => {
-  state.compact = !state.compact;
-  el.compactToggleBtn.classList.toggle('active', state.compact);
-  renderRoster();
+el.viewPills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const mode = pill.dataset.view;
+    if (!['compact', 'expanded', 'max'].includes(mode)) return;
+    state.viewMode = mode;
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+      // Ignore
+    }
+    renderRoster();
+  });
 });
 
 el.friendsScrollWindow.addEventListener('click', (e) => {
@@ -1685,6 +1710,14 @@ el.autoRefreshSelect.addEventListener('change', () => {
 
 // Boot: detect local vs Vercel serverless mode
 async function init() {
+  try {
+    const savedMode = localStorage.getItem(VIEW_MODE_KEY);
+    if (savedMode && ['compact', 'expanded', 'max'].includes(savedMode)) {
+      state.viewMode = savedMode;
+    }
+  } catch {
+    // Ignore
+  }
   loadBuddyDirectory();
   loadAuthState();
 
