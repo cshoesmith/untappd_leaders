@@ -1,10 +1,16 @@
-import { fetchUntappdProfileByWeb, fetchUntappdProfileViaApi } from '../src/untappdClient.js';
+import {
+  fetchUntappdProfileByWeb,
+  fetchUntappdProfileViaApi,
+  fetchUntappdProfileWithToken,
+} from '../src/untappdClient.js';
 
 function statusForError(err) {
   switch (err?.code) {
     case 'INVALID_USERNAME':
     case 'MISSING_CREDENTIALS':
       return 400;
+    case 'UNAUTHORIZED':
+      return 401;
     case 'NOT_FOUND':
       return 404;
     case 'RATE_LIMITED':
@@ -32,6 +38,8 @@ export default async function handler(req, res) {
       ? String(req.body?.query || req.body?.q || '')
       : String(req.query?.q || '');
 
+  const userToken = String(req.headers?.['x-untappd-token'] || '').trim();
+
   const apiCreds =
     process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
       ? {
@@ -44,14 +52,23 @@ export default async function handler(req, res) {
     let profile;
     try {
       profile = await fetchUntappdProfileByWeb(query);
+      // If web profile is private and the user signed in with Untappd, enrich via OAuth token
+      if (profile.isPrivate && userToken) {
+        try {
+          profile = await fetchUntappdProfileWithToken(profile.username, userToken);
+        } catch {
+          // Keep private web stub if token call fails (e.g. not friends or rate-limited)
+        }
+      }
     } catch (webErr) {
-      if (
-        apiCreds?.clientId &&
-        apiCreds?.clientSecret &&
-        webErr.code !== 'NOT_FOUND' &&
-        webErr.code !== 'INVALID_USERNAME'
-      ) {
-        profile = await fetchUntappdProfileViaApi(query, apiCreds);
+      if (webErr.code !== 'NOT_FOUND' && webErr.code !== 'INVALID_USERNAME') {
+        if (userToken) {
+          profile = await fetchUntappdProfileWithToken(query, userToken);
+        } else if (apiCreds?.clientId && apiCreds?.clientSecret) {
+          profile = await fetchUntappdProfileViaApi(query, apiCreds);
+        } else {
+          throw webErr;
+        }
       } else {
         throw webErr;
       }

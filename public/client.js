@@ -6,10 +6,25 @@
 
 const STORAGE_KEY = 'untappd_friends_tracker_v1';
 const DIRECTORY_KEY = 'untappd_buddy_directory_v1';
+const AUTH_TOKEN_KEY = 'untappd_oauth_token_v1';
+const AUTH_USER_KEY = 'untappd_oauth_user_v1';
+const AUTH_PROVIDER_KEY = 'untappd_oauth_provider_v1';
+const MY_FRIENDS_KEY = 'untappd_my_friends_v1';
+
+const OAUTH_PROXIES = [
+  { id: 'shoeys', label: 'Shoeys Proxy', baseUrl: 'https://utpd-oauth.craftbeers.app' },
+  { id: 'wardy', label: 'Wardy Proxy', baseUrl: 'https://utpd-oauth.wardy.au' },
+];
 
 const state = {
   mode: 'serverless', // 'local' | 'serverless' (detected via /api/health)
   friends: [],
+  auth: {
+    token: null,
+    user: null,
+    provider: 'shoeys',
+  },
+  myFriends: [], // Authenticated user's full Untappd friends list (cached locally)
   buddyDirectory: new Map(), // lowercase username -> { username, displayName, avatar, sourceFrom }
   searchResults: [],
   searchQuery: '',
@@ -28,6 +43,7 @@ const el = {
   openSearchModalBtn: document.getElementById('openSearchModalBtn'),
   closeSearchModalBtn: document.getElementById('closeSearchModalBtn'),
   searchModal: document.getElementById('searchModal'),
+  searchModalHint: document.getElementById('searchModalHint'),
   searchForm: document.getElementById('searchForm'),
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
@@ -42,6 +58,17 @@ const el = {
   friendsScrollWindow: document.getElementById('friendsScrollWindow'),
   refreshAllBtn: document.getElementById('refreshAllBtn'),
   autoRefreshSelect: document.getElementById('autoRefreshSelect'),
+  signInBtn: document.getElementById('signInBtn'),
+  userAccountBtn: document.getElementById('userAccountBtn'),
+  headerUserAvatar: document.getElementById('headerUserAvatar'),
+  headerUserName: document.getElementById('headerUserName'),
+  accountModal: document.getElementById('accountModal'),
+  closeAccountModalBtn: document.getElementById('closeAccountModalBtn'),
+  accountHeader: document.getElementById('accountHeader'),
+  accountSyncStatus: document.getElementById('accountSyncStatus'),
+  syncMyFriendsBtn: document.getElementById('syncMyFriendsBtn'),
+  addSelfBtn: document.getElementById('addSelfBtn'),
+  signOutBtn: document.getElementById('signOutBtn'),
   friendActionModal: document.getElementById('friendActionModal'),
   closeFriendActionBtn: document.getElementById('closeFriendActionBtn'),
   friendActionHeader: document.getElementById('friendActionHeader'),
@@ -134,15 +161,257 @@ function showToast(message, variant = 'info') {
 }
 
 async function apiJson(url, options = {}) {
+  const authHeaders = state.auth.token ? { 'x-untappd-token': state.auth.token } : {};
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...authHeaders, ...(options.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && state.auth.token) {
+      clearAuthState();
+      showToast('Untappd session expired. Please sign in again.', 'error');
+    }
     throw new Error(data.error || `Request failed (HTTP ${res.status})`);
   }
   return data;
+}
+
+/* ==========================================================================
+   Optional Untappd OAuth Sign-In (Shoeys -> Wardy Proxy Failover)
+   ========================================================================== */
+
+function loadAuthState() {
+  try {
+    state.auth.token = localStorage.getItem(AUTH_TOKEN_KEY) || null;
+    state.auth.provider = localStorage.getItem(AUTH_PROVIDER_KEY) || 'shoeys';
+    const rawUser = localStorage.getItem(AUTH_USER_KEY);
+    state.auth.user = rawUser ? JSON.parse(rawUser) : null;
+    const rawMyFriends = localStorage.getItem(MY_FRIENDS_KEY);
+    state.myFriends = rawMyFriends ? JSON.parse(rawMyFriends) : [];
+    if (!Array.isArray(state.myFriends)) state.myFriends = [];
+  } catch {
+    state.auth = { token: null, user: null, provider: 'shoeys' };
+    state.myFriends = [];
+  }
+  renderAuthUI();
+}
+
+function saveAuthState({ token, user, provider }) {
+  state.auth = { token, user, provider: provider || 'shoeys' };
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    localStorage.setItem(AUTH_PROVIDER_KEY, state.auth.provider);
+  } catch {
+    // Ignore storage quota errors
+  }
+  renderAuthUI();
+}
+
+function clearAuthState() {
+  state.auth = { token: null, user: null, provider: 'shoeys' };
+  state.myFriends = [];
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+    localStorage.removeItem(AUTH_PROVIDER_KEY);
+    localStorage.removeItem(MY_FRIENDS_KEY);
+  } catch {
+    // Ignore
+  }
+  renderAuthUI();
+}
+
+function renderAuthUI() {
+  const signedIn = Boolean(state.auth.token && state.auth.user);
+  el.signInBtn.classList.toggle('hidden', signedIn);
+  el.userAccountBtn.classList.toggle('hidden', !signedIn);
+
+  if (signedIn) {
+    el.headerUserAvatar.src = state.auth.user.avatar || '';
+    el.headerUserAvatar.alt = state.auth.user.displayName || state.auth.user.username;
+    el.headerUserName.textContent = `@${state.auth.user.username}`;
+  }
+
+  if (el.searchModalHint) {
+    if (signedIn && state.myFriends.length > 0) {
+      el.searchModalHint.innerHTML = `Signed in as <code>@${escapeHtml(state.auth.user.username)}</code> · Instant substring search across your <strong>${fmtNum(state.myFriends.length)} Untappd friends</strong> + live web URLs.`;
+    } else if (signedIn) {
+      el.searchModalHint.innerHTML = `Signed in as <code>@${escapeHtml(state.auth.user.username)}</code> · Searches live web profiles and supports private friends.`;
+    } else {
+      el.searchModalHint.innerHTML = `Matches username variants (e.g. <code>first last</code> → <code>firstlast</code>, <code>first_last</code>, <code>first.last</code>) plus substring matches across your tracked friends' public check-in circles.`;
+    }
+  }
+}
+
+function renderAccountModal() {
+  const u = state.auth.user;
+  if (!u) return;
+  const initials = getInitials(u.displayName, u.username);
+  const proxyLabel = state.auth.provider === 'wardy' ? 'Wardy Proxy' : 'Shoeys Proxy';
+
+  el.accountHeader.innerHTML = `
+    <div class="avatar-frame" style="width:48px;height:48px">
+      ${
+        u.avatar
+          ? `<img class="avatar-img" style="width:48px;height:48px" src="${escapeHtml(u.avatar)}" alt="${escapeHtml(u.displayName)}" />`
+          : `<div class="avatar-fallback" style="width:48px;height:48px;font-size:0.95rem">${escapeHtml(initials)}</div>`
+      }
+    </div>
+    <div style="min-width:0">
+      <h3 id="accountModalTitle" style="margin:0;font-size:1.05rem">${escapeHtml(u.displayName || u.username)}</h3>
+      <div class="friend-meta" style="margin-top:2px">
+        <span class="username-link">@${escapeHtml(u.username)}</span>
+        <span class="location-tag">${escapeHtml(proxyLabel)}</span>
+      </div>
+    </div>
+  `;
+
+  el.accountSyncStatus.innerHTML =
+    state.myFriends.length > 0
+      ? `<strong>${fmtNum(state.myFriends.length)} Untappd friends</strong> indexed for instant substring search in <em>Find Friends</em>. Private friends you're connected with will also sync automatically.`
+      : `Your Untappd friends list hasn't been synced yet. Click <strong>Sync My Untappd Friends</strong> to enable instant substring search across all your friends.`;
+}
+
+function openAccountModal() {
+  if (!state.auth.user) return;
+  renderAccountModal();
+  el.accountModal.classList.remove('hidden');
+}
+
+function closeAccountModal() {
+  el.accountModal.classList.add('hidden');
+}
+
+async function checkProxyReachable(baseUrl) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    await fetch(`${baseUrl}/`, { method: 'GET', mode: 'no-cors', signal: controller.signal });
+    clearTimeout(timer);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function startUntappdSignIn() {
+  el.signInBtn.disabled = true;
+  const labelSpan = el.signInBtn.querySelector('span');
+  if (labelSpan) labelSpan.textContent = 'Connecting…';
+
+  try {
+    let selected = OAUTH_PROXIES[0];
+    for (const proxy of OAUTH_PROXIES) {
+      if (await checkProxyReachable(proxy.baseUrl)) {
+        selected = proxy;
+        break;
+      }
+    }
+
+    localStorage.setItem(AUTH_PROVIDER_KEY, selected.id);
+    const nextUrl = `${window.location.origin}${window.location.pathname}`;
+    const randomState = `web_${Math.random().toString(36).slice(2, 10)}`;
+    const authUrl = `${selected.baseUrl}/login?next_url=${encodeURIComponent(nextUrl)}&state=${encodeURIComponent(randomState)}`;
+    window.location.href = authUrl;
+  } catch (err) {
+    showToast(`Could not start Untappd sign-in: ${err.message}`, 'error');
+    el.signInBtn.disabled = false;
+    if (labelSpan) labelSpan.textContent = 'Sign In';
+  }
+}
+
+async function syncAuthenticatedFriends({ silent = false } = {}) {
+  if (!state.auth.token) return;
+  const icon = el.syncMyFriendsBtn?.querySelector('.icon-spin-target');
+  icon?.classList.add('spinning');
+  if (el.syncMyFriendsBtn) el.syncMyFriendsBtn.disabled = true;
+
+  try {
+    const collected = [];
+    const seen = new Set();
+    let offset = 0;
+    const maxPages = 8; // Up to 400 friends per sync (max 8 API calls)
+
+    for (let page = 0; page < maxPages; page++) {
+      const data = await apiJson('/api/my-friends', {
+        method: 'POST',
+        body: JSON.stringify({ offset, limit: 50 }),
+      });
+
+      for (const f of data.friends || []) {
+        const key = f.username.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          collected.push(f);
+        }
+      }
+
+      if (!data.hasMore) break;
+      if (data.rateLimitRemaining !== null && data.rateLimitRemaining <= 10) {
+        break;
+      }
+      offset = data.nextOffset;
+    }
+
+    state.myFriends = collected;
+    try {
+      localStorage.setItem(MY_FRIENDS_KEY, JSON.stringify(collected));
+    } catch {
+      // Ignore storage quota errors
+    }
+    renderAuthUI();
+    renderAccountModal();
+
+    if (!silent) {
+      showToast(`Synced ${fmtNum(collected.length)} Untappd friends for instant search!`, 'success');
+    }
+  } catch (err) {
+    showToast(`Friends sync failed: ${err.message}`, 'error');
+  } finally {
+    icon?.classList.remove('spinning');
+    if (el.syncMyFriendsBtn) el.syncMyFriendsBtn.disabled = false;
+  }
+}
+
+async function handleOAuthCallbackIfPresent() {
+  const params = new URLSearchParams(window.location.search);
+  const tokenCode = params.get('token_code');
+  if (!tokenCode) return;
+
+  // Clean URL immediately so refresh never replays a one-time code
+  window.history.replaceState(null, '', window.location.pathname);
+
+  const preferred = localStorage.getItem(AUTH_PROVIDER_KEY) === 'wardy' ? 'wardy' : 'shoeys';
+  const fallback = preferred === 'shoeys' ? 'wardy' : 'shoeys';
+  showToast('Completing Untappd sign-in…');
+
+  let result = null;
+  try {
+    result = await apiJson('/api/auth-exchange', {
+      method: 'POST',
+      body: JSON.stringify({ token_code: tokenCode, provider: preferred }),
+    });
+  } catch (firstErr) {
+    try {
+      result = await apiJson('/api/auth-exchange', {
+        method: 'POST',
+        body: JSON.stringify({ token_code: tokenCode, provider: fallback }),
+      });
+    } catch {
+      showToast(firstErr.message, 'error');
+      return;
+    }
+  }
+
+  saveAuthState({
+    token: result.access_token,
+    user: result.user,
+    provider: result.provider,
+  });
+  showToast(`Signed in as @${result.user.username}! Syncing friends list…`, 'success');
+  await syncAuthenticatedFriends({ silent: false });
 }
 
 /* ==========================================================================
@@ -223,13 +492,39 @@ function findLocalCircleMatches(query) {
 
   const tokens = needle.split(/\s+/).filter(Boolean);
   const trackedSet = new Set(state.friends.map((f) => f.username.toLowerCase()));
+  const seen = new Set();
   const matches = [];
 
+  // 1. Authenticated user's real Untappd friends list (highest priority!)
+  for (const f of state.myFriends || []) {
+    if (!f?.username) continue;
+    const key = f.username.toLowerCase();
+    const hay = `${f.username} ${f.displayName || ''} ${f.location || ''}`.toLowerCase();
+    if (!tokens.every((t) => hay.includes(t))) continue;
+    seen.add(key);
+    matches.push({
+      username: f.username,
+      displayName: f.displayName || f.username,
+      profileUrl: f.profileUrl || `https://untappd.com/user/${encodeURIComponent(f.username)}`,
+      location: f.location || '',
+      avatar: f.avatar || '',
+      stats: null,
+      isPrivate: false,
+      matchType: 'myfriend',
+      matchSource: 'Your Untappd friend',
+      alreadyTracked: trackedSet.has(key),
+    });
+  }
+
+  // 2. Public check-in circle buddies
   for (const buddy of state.buddyDirectory.values()) {
+    const key = buddy.username.toLowerCase();
+    if (seen.has(key)) continue;
     const hay = `${buddy.username} ${buddy.displayName || ''}`.toLowerCase();
     const ok = tokens.every((t) => hay.includes(t));
     if (!ok) continue;
 
+    seen.add(key);
     matches.push({
       username: buddy.username,
       displayName: buddy.displayName || buddy.username,
@@ -240,12 +535,15 @@ function findLocalCircleMatches(query) {
       isPrivate: false,
       matchType: 'circle',
       matchSource: buddy.sourceFrom ? `From @${buddy.sourceFrom}'s check-ins` : 'From friend circle',
-      alreadyTracked: trackedSet.has(buddy.username.toLowerCase()),
+      alreadyTracked: trackedSet.has(key),
     });
   }
 
-  // Prefer prefix matches first, then alphabetical
+  // Prefer real Untappd friends first, then prefix matches, then alphabetical
   matches.sort((a, b) => {
+    const aFriend = a.matchType === 'myfriend' ? 1 : 0;
+    const bFriend = b.matchType === 'myfriend' ? 1 : 0;
+    if (aFriend !== bFriend) return bFriend - aFriend;
     const aStarts =
       a.username.toLowerCase().startsWith(needle) ||
       a.displayName.toLowerCase().startsWith(needle);
@@ -256,7 +554,7 @@ function findLocalCircleMatches(query) {
     return a.displayName.localeCompare(b.displayName);
   });
 
-  return matches.slice(0, 25);
+  return matches.slice(0, 30);
 }
 
 function upsertBrowserFriend(profile) {
@@ -658,8 +956,15 @@ function renderSearchResults({ liveChecked = false } = {}) {
   const rowsHtml = results
     .map((r, idx) => {
       const initials = getInitials(r.displayName, r.username);
-      const isLive = r.matchType === 'exact' || r.matchType === 'variant';
-      const badgeLabel = r.matchType === 'exact' ? 'Exact' : r.matchType === 'variant' ? 'Live Match' : 'Circle';
+      const isHighlighted = r.matchType === 'exact' || r.matchType === 'variant' || r.matchType === 'myfriend';
+      const badgeLabel =
+        r.matchType === 'exact'
+          ? 'Exact'
+          : r.matchType === 'myfriend'
+            ? 'Your Friend'
+            : r.matchType === 'variant'
+              ? 'Live Match'
+              : 'Circle';
       const statsHtml = r.stats
         ? `
           <div class="search-result-stats">
@@ -683,7 +988,7 @@ function renderSearchResults({ liveChecked = false } = {}) {
             <div class="search-result-info">
               <div class="search-result-name-line">
                 <span class="search-result-name">${escapeHtml(r.displayName || r.username)}</span>
-                <span class="match-badge ${isLive ? '' : 'circle'}">${badgeLabel}</span>
+                <span class="match-badge ${isHighlighted ? '' : 'circle'}">${badgeLabel}</span>
                 ${r.isPrivate ? '<span class="private-pill">Private</span>' : ''}
               </div>
               <div class="friend-meta" style="margin-top:2px">
@@ -995,13 +1300,32 @@ el.searchModal.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (!el.friendActionModal.classList.contains('hidden')) closeFriendActionModal();
+    if (!el.accountModal.classList.contains('hidden')) closeAccountModal();
+    else if (!el.friendActionModal.classList.contains('hidden')) closeFriendActionModal();
     else if (!el.searchModal.classList.contains('hidden')) closeSearchModal();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openSearchModal();
   }
+});
+
+el.signInBtn.addEventListener('click', startUntappdSignIn);
+el.userAccountBtn.addEventListener('click', openAccountModal);
+el.closeAccountModalBtn.addEventListener('click', closeAccountModal);
+el.accountModal.addEventListener('click', (e) => {
+  if (e.target === el.accountModal) closeAccountModal();
+});
+el.syncMyFriendsBtn.addEventListener('click', () => syncAuthenticatedFriends({ silent: false }));
+el.addSelfBtn.addEventListener('click', async () => {
+  if (!state.auth.user?.username) return;
+  closeAccountModal();
+  await addFriendsByQuery(state.auth.user.username, { clearInput: false });
+});
+el.signOutBtn.addEventListener('click', () => {
+  clearAuthState();
+  closeAccountModal();
+  showToast('Signed out of Untappd');
 });
 
 el.closeFriendActionBtn.addEventListener('click', closeFriendActionModal);
@@ -1116,6 +1440,7 @@ el.autoRefreshSelect.addEventListener('change', () => {
 // Boot: detect local vs Vercel serverless mode
 async function init() {
   loadBuddyDirectory();
+  loadAuthState();
 
   try {
     const health = await apiJson('/api/health');
@@ -1137,6 +1462,8 @@ async function init() {
     showToast(`Could not load saved friends: ${err.message}`, 'error');
     renderRoster();
   }
+
+  await handleOAuthCallbackIfPresent();
 }
 
 init();

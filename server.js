@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { FriendsStore } from './src/store.js';
 import { normalizeUsername } from './src/parser.js';
 import {
+  exchangeProxyTokenCode,
+  fetchAuthenticatedUserFriendsPage,
+  fetchAuthenticatedUserInfo,
   fetchUntappdProfileByWeb,
   fetchUntappdProfileViaApi,
+  fetchUntappdProfileWithToken,
   searchUntappdProfilesByWeb,
 } from './src/untappdClient.js';
 
@@ -86,7 +90,7 @@ function sleep(ms) {
 export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = {}) {
   const store = new FriendsStore(dataFile);
 
-  async function resolveProfile(input) {
+  async function resolveProfile(input, userToken = '') {
     const creds =
       process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
         ? {
@@ -96,10 +100,23 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
         : null;
 
     try {
-      return await fetchUntappdProfileByWeb(input, fetchImpl);
+      let profile = await fetchUntappdProfileByWeb(input, fetchImpl);
+      if (profile.isPrivate && userToken) {
+        try {
+          profile = await fetchUntappdProfileWithToken(profile.username, userToken, fetchImpl);
+        } catch {
+          // Keep private web stub if token call fails
+        }
+      }
+      return profile;
     } catch (webErr) {
-      if (creds?.clientId && creds?.clientSecret && webErr.code !== 'NOT_FOUND' && webErr.code !== 'INVALID_USERNAME') {
-        return fetchUntappdProfileViaApi(input, creds, fetchImpl);
+      if (webErr.code !== 'NOT_FOUND' && webErr.code !== 'INVALID_USERNAME') {
+        if (userToken) {
+          return fetchUntappdProfileWithToken(input, userToken, fetchImpl);
+        }
+        if (creds?.clientId && creds?.clientSecret) {
+          return fetchUntappdProfileViaApi(input, creds, fetchImpl);
+        }
       }
       throw webErr;
     }
@@ -110,10 +127,31 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       const pathname = url.pathname;
       const method = (req.method || 'GET').toUpperCase();
+      const userToken = String(req.headers['x-untappd-token'] || '').trim();
 
       // Health check
       if (method === 'GET' && pathname === '/api/health') {
         return sendJson(res, 200, { ok: true, mode: 'local', friendsCount: store.readAll().length });
+      }
+
+      // Optional Untappd OAuth proxy token exchange (Shoeys / Wardy)
+      if (method === 'POST' && pathname === '/api/auth-exchange') {
+        const body = await readJsonBody(req);
+        const { accessToken, provider } = await exchangeProxyTokenCode(body.token_code, body.provider, fetchImpl);
+        const user = await fetchAuthenticatedUserInfo(accessToken, fetchImpl);
+        return sendJson(res, 200, { access_token: accessToken, provider, user });
+      }
+
+      // Fetch a page of the signed-in user's Untappd friends list
+      if (method === 'POST' && pathname === '/api/my-friends') {
+        const body = await readJsonBody(req);
+        const token = userToken || String(body.access_token || '').trim();
+        const page = await fetchAuthenticatedUserFriendsPage(
+          token,
+          { offset: body.offset, limit: body.limit },
+          fetchImpl
+        );
+        return sendJson(res, 200, page);
       }
 
       // List all tracked friends
@@ -143,7 +181,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       // Live lookup preview via web URL (does not add until user confirms)
       if (method === 'GET' && pathname === '/api/lookup') {
         const q = url.searchParams.get('q') || '';
-        const profile = await resolveProfile(q);
+        const profile = await resolveProfile(q, userToken);
         const alreadyTracked = Boolean(store.findByUsername(profile.username));
         return sendJson(res, 200, { profile, alreadyTracked });
       }
@@ -173,7 +211,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
         for (let i = 0; i < inputs.length; i++) {
           if (i > 0) await sleep(250);
           try {
-            const profile = await resolveProfile(inputs[i]);
+            const profile = await resolveProfile(inputs[i], userToken);
             const saved = store.upsert(profile);
             added.push(saved);
           } catch (err) {
@@ -210,7 +248,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
           if (i > 0) await sleep(350);
           const f = existing[i];
           try {
-            const profile = await resolveProfile(f.username);
+            const profile = await resolveProfile(f.username, userToken);
             refreshed.push(store.upsert(profile));
           } catch (err) {
             errors.push({ username: f.username, error: err.message });
@@ -228,7 +266,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       const refreshMatch = pathname.match(/^\/api\/friends\/([^/]+)\/refresh$/);
       if (method === 'POST' && refreshMatch) {
         const username = normalizeUsername(decodeURIComponent(refreshMatch[1]));
-        const profile = await resolveProfile(username);
+        const profile = await resolveProfile(username, userToken);
         const saved = store.upsert(profile);
         return sendJson(res, 200, { friend: saved, friends: store.readAll() });
       }

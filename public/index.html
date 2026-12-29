@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css?v=15" />
+  <link rel="stylesheet" href="/styles.css?v=16" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -68,6 +68,20 @@
             <option value="1800000">30m</option>
           </select>
         </div>
+
+        <button id="signInBtn" class="btn btn-amber-outline" type="button" title="Optional: Sign in with Untappd to search your full friends list and view private friends">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            <polyline points="10 17 15 12 10 7" />
+            <line x1="15" x2="3" y1="12" y2="12" />
+          </svg>
+          <span>Sign In</span>
+        </button>
+
+        <button id="userAccountBtn" class="user-account-pill hidden" type="button" title="Untappd account & friends sync">
+          <img id="headerUserAvatar" src="" alt="" />
+          <span id="headerUserName" class="mono"></span>
+        </button>
       </div>
     </div>
   </header>
@@ -162,7 +176,7 @@
             <span>+ Quick Add</span>
           </button>
         </form>
-        <p class="field-hint modal-hint">
+        <p id="searchModalHint" class="field-hint modal-hint">
           Matches username variants (e.g. <code>first last</code> → <code>firstlast</code>, <code>first_last</code>, <code>first.last</code>) plus substring matches across your tracked friends' public check-in circles.
         </p>
 
@@ -214,9 +228,41 @@
     </div>
   </div>
 
+  <!-- Untappd Account Modal (Optional Sign-In) -->
+  <div id="accountModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+    <div class="modal-card friend-action-modal-card">
+      <div class="modal-head">
+        <div id="accountHeader" class="friend-action-header"></div>
+        <button id="closeAccountModalBtn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="accountSyncStatus" class="account-sync-status"></div>
+
+      <div class="friend-action-buttons">
+        <button id="syncMyFriendsBtn" class="btn btn-primary" type="button">
+          <svg class="icon-spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+          <span>Sync My Untappd Friends</span>
+        </button>
+
+        <button id="addSelfBtn" class="btn btn-secondary" type="button">
+          <span>+ Track My Own Profile</span>
+        </button>
+
+        <button id="signOutBtn" class="btn btn-danger-outline" type="button">
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/client.js?v=15"></script>
+  <script type="module" src="/client.js?v=16"></script>
 </body>
 </html>

@@ -6,10 +6,18 @@ import path from 'node:path';
 import { normalizeUsername, parseUntappdProfileHtml } from '../src/parser.js';
 import { FriendsStore } from '../src/store.js';
 import { createApp } from '../server.js';
-import { generateUsernameCandidates, searchUntappdProfilesByWeb } from '../src/untappdClient.js';
+import {
+  exchangeProxyTokenCode,
+  fetchAuthenticatedUserFriendsPage,
+  fetchUntappdProfileWithToken,
+  generateUsernameCandidates,
+  searchUntappdProfilesByWeb,
+} from '../src/untappdClient.js';
 import healthHandler from '../api/health.js';
 import lookupHandler from '../api/lookup.js';
 import searchHandler from '../api/search.js';
+import authExchangeHandler from '../api/auth-exchange.js';
+import myFriendsHandler from '../api/my-friends.js';
 
 const SAMPLE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -279,5 +287,103 @@ test('searchUntappdProfilesByWeb returns multiple matching profiles across varia
   );
   assert.equal(payload.results[0].matchType, 'exact');
   assert.equal(payload.results[1].matchType, 'variant');
+});
+
+test('OAuth proxy exchange, friends page, and private profile token helpers work', async () => {
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    const u = String(url);
+    calls.push({ u, method: init?.method || 'GET' });
+    if (u === 'https://utpd-oauth.craftbeers.app/get-token') {
+      return new Response(JSON.stringify({ access_token: 'tok_123' }), { status: 200 });
+    }
+    if (u.startsWith('https://api.untappd.com/v4/user/friends?')) {
+      return new Response(
+        JSON.stringify({
+          response: {
+            total_count: 1,
+            items: [
+              {
+                user: {
+                  user_name: 'beerbuddy',
+                  first_name: 'Beer',
+                  last_name: 'Buddy',
+                  user_avatar: 'https://assets.untappd.com/profile/bb.jpg',
+                  location: 'Sydney',
+                },
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'x-ratelimit-remaining': '98' } }
+      );
+    }
+    if (u.startsWith('https://api.untappd.com/v4/user/info/privatepal?')) {
+      return new Response(
+        JSON.stringify({
+          response: {
+            user: {
+              user_name: 'privatepal',
+              first_name: 'Private',
+              last_name: 'Pal',
+              is_private: true,
+              user_avatar: 'https://assets.untappd.com/profile/pp.jpg',
+              stats: { total_checkins: 420, total_beers: 310, total_badges: 95, total_friends: 40 },
+              checkins: {
+                items: [
+                  {
+                    checkin_id: 999111,
+                    created_at: 'Tue, 29 Dec 2026 08:00:00 +0000',
+                    rating_score: 4.5,
+                    serving_type: 'Draft',
+                    beer: { beer_name: 'Hazy Pale', beer_label: 'https://assets.untappd.com/beer.jpg' },
+                    brewery: { brewery_name: 'Local Brew Co' },
+                    venue: { venue_name: 'Corner Tap' },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const exchanged = await exchangeProxyTokenCode('code_xyz', 'shoeys', mockFetch);
+  assert.equal(exchanged.accessToken, 'tok_123');
+  assert.equal(exchanged.provider, 'shoeys');
+
+  const friendsPage = await fetchAuthenticatedUserFriendsPage('tok_123', { offset: 0, limit: 50 }, mockFetch);
+  assert.equal(friendsPage.friends.length, 1);
+  assert.equal(friendsPage.friends[0].username, 'beerbuddy');
+  assert.equal(friendsPage.rateLimitRemaining, 98);
+  assert.equal(friendsPage.hasMore, false);
+
+  const privProfile = await fetchUntappdProfileWithToken('privatepal', 'tok_123', mockFetch);
+  assert.equal(privProfile.stats.unique, 310);
+  assert.equal(privProfile.stats.total, 420);
+  assert.equal(privProfile.latestCheckin.beerName, 'Hazy Pale');
+  assert.equal(privProfile.latestCheckin.rating, 4.5);
+
+  // Serverless handler validation checks
+  const makeRes = () => {
+    const out = { statusCode: 200, headers: {}, body: null };
+    return {
+      out,
+      setHeader(k, v) { out.headers[k] = v; },
+      status(code) { out.statusCode = code; return this; },
+      json(data) { out.body = data; return this; },
+    };
+  };
+
+  const badAuthRes = makeRes();
+  await authExchangeHandler({ method: 'POST', body: {} }, badAuthRes);
+  assert.equal(badAuthRes.out.statusCode, 400);
+
+  const badFriendsRes = makeRes();
+  await myFriendsHandler({ method: 'POST', headers: {}, body: {} }, badFriendsRes);
+  assert.equal(badFriendsRes.out.statusCode, 401);
 });
 

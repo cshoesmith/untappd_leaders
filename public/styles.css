@@ -176,6 +176,51 @@ body {
   color: var(--untappd-foam);
 }
 
+/* Optional Signed-In User Pill */
+.user-account-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 11px 4px 5px;
+  border-radius: 999px;
+  background: rgba(255, 192, 0, 0.1);
+  border: 1px solid rgba(255, 192, 0, 0.36);
+  color: var(--untappd-foam);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.user-account-pill:hover {
+  background: rgba(255, 192, 0, 0.18);
+  border-color: var(--untappd-gold);
+}
+
+.user-account-pill img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--untappd-gold);
+}
+
+.account-sync-status {
+  margin-bottom: 16px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(14, 12, 10, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.82rem;
+  color: var(--untappd-wheat);
+  line-height: 1.45;
+}
+
+.account-sync-status strong {
+  color: var(--untappd-gold);
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -1836,6 +1881,16 @@ body {
 
   .auto-refresh-control select {
     font-size: 0.76rem;
+  }
+
+  .user-account-pill {
+    padding: 3px 9px 3px 4px;
+    font-size: 0.72rem;
+  }
+
+  .user-account-pill img {
+    width: 22px;
+    height: 22px;
   }
 
   .container {

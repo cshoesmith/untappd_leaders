@@ -162,6 +162,252 @@ export async function fetchUntappdProfileViaApi(usernameInput, { clientId, clien
   };
 }
 
+const OAUTH_PROXIES = {
+  shoeys: 'https://utpd-oauth.craftbeers.app/get-token',
+  wardy: 'https://utpd-oauth.wardy.au/get-token',
+};
+
+/**
+ * Exchanges a one-time token_code from the Shoeys or Wardy OAuth proxy
+ * for an Untappd API v4 access_token (server-to-server, no CORS proxy needed).
+ */
+export async function exchangeProxyTokenCode(tokenCode, provider = 'shoeys', fetchImpl = fetch) {
+  const code = String(tokenCode || '').trim();
+  if (!code) {
+    const err = new Error('Missing token_code.');
+    err.code = 'INVALID_TOKEN_CODE';
+    throw err;
+  }
+
+  const normalizedProvider = provider === 'wardy' ? 'wardy' : 'shoeys';
+  const endpoint = OAUTH_PROXIES[normalizedProvider];
+
+  const res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ token_code: code }),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  const payload = await res.json().catch(() => null);
+  if (!res.ok || !payload?.access_token) {
+    const detail = payload?.error || payload?.message || `HTTP ${res.status}`;
+    const err = new Error(`Token exchange failed (${normalizedProvider}): ${detail}`);
+    err.code = 'TOKEN_EXCHANGE_FAILED';
+    throw err;
+  }
+
+  return {
+    accessToken: payload.access_token,
+    provider: normalizedProvider,
+  };
+}
+
+/**
+ * Fetches basic identity for the currently authenticated Untappd OAuth user.
+ */
+export async function fetchAuthenticatedUserInfo(accessToken, fetchImpl = fetch) {
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    const err = new Error('Missing Untappd access token.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const endpoint = `https://api.untappd.com/v4/user/info?compact=true&access_token=${encodeURIComponent(token)}`;
+  const res = await fetchImpl(endpoint, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await res.json().catch(() => null);
+  const u = payload?.response?.user;
+
+  if (res.status === 401) {
+    const err = new Error('Untappd session expired. Please sign in again.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  if (res.status === 429) {
+    const err = new Error('Untappd API rate limit reached (100 calls/hr).');
+    err.code = 'RATE_LIMITED';
+    throw err;
+  }
+  if (!res.ok || !u) {
+    const detail = payload?.meta?.error_detail || `HTTP ${res.status}`;
+    const err = new Error(`Untappd API error: ${detail}`);
+    err.code = 'API_ERROR';
+    throw err;
+  }
+
+  return {
+    username: u.user_name,
+    displayName: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.user_name,
+    avatar: u.user_avatar_hd || u.user_avatar || '',
+    location: u.location || '',
+    totalFriends: Number(u.stats?.total_friends || 0),
+    rateLimitRemaining: Number(res.headers.get('x-ratelimit-remaining') ?? 100),
+  };
+}
+
+/**
+ * Fetches one page of the authenticated user's Untappd friends list.
+ */
+export async function fetchAuthenticatedUserFriendsPage(
+  accessToken,
+  { offset = 0, limit = 50 } = {},
+  fetchImpl = fetch
+) {
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    const err = new Error('Missing Untappd access token.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const safeLimit = Math.min(50, Math.max(1, Number(limit) || 50));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+  const endpoint = `https://api.untappd.com/v4/user/friends?access_token=${encodeURIComponent(token)}&limit=${safeLimit}&offset=${safeOffset}`;
+
+  const res = await fetchImpl(endpoint, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await res.json().catch(() => null);
+
+  if (res.status === 401) {
+    const err = new Error('Untappd session expired. Please sign in again.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  if (res.status === 429) {
+    const err = new Error('Untappd API rate limit reached (100 calls/hr).');
+    err.code = 'RATE_LIMITED';
+    throw err;
+  }
+  if (!res.ok || !payload?.response) {
+    const detail = payload?.meta?.error_detail || `HTTP ${res.status}`;
+    const err = new Error(`Untappd API error: ${detail}`);
+    err.code = 'API_ERROR';
+    throw err;
+  }
+
+  const items = Array.isArray(payload.response.items) ? payload.response.items : [];
+  const friends = items
+    .map((entry) => {
+      const u = entry.user || entry;
+      if (!u?.user_name) return null;
+      return {
+        username: u.user_name,
+        displayName: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.user_name,
+        avatar: u.user_avatar || '',
+        location: u.location || '',
+        profileUrl: buildProfileUrl(u.user_name),
+      };
+    })
+    .filter(Boolean);
+
+  const rateLimitHeader = res.headers.get('x-ratelimit-remaining');
+  const rateLimitRemaining = rateLimitHeader !== null ? Number(rateLimitHeader) : null;
+
+  return {
+    friends,
+    count: friends.length,
+    totalCount: Number(payload.response.total_count || 0),
+    nextOffset: safeOffset + items.length,
+    hasMore: items.length === safeLimit,
+    rateLimitRemaining,
+  };
+}
+
+/**
+ * Fetches a user's full profile + latest check-in via OAuth access_token
+ * (unlocks private friends and serves as fallback if web scraping is blocked).
+ */
+export async function fetchUntappdProfileWithToken(usernameInput, accessToken, fetchImpl = fetch) {
+  const username = normalizeUsername(usernameInput);
+  if (!username) {
+    const err = new Error('Please provide a valid Untappd username.');
+    err.code = 'INVALID_USERNAME';
+    throw err;
+  }
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    const err = new Error('Missing Untappd access token.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const endpoint = `https://api.untappd.com/v4/user/info/${encodeURIComponent(username)}?access_token=${encodeURIComponent(token)}`;
+  const res = await fetchImpl(endpoint, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await res.json().catch(() => null);
+  const u = payload?.response?.user;
+
+  if (res.status === 401) {
+    const err = new Error('Untappd session expired. Please sign in again.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  if (res.status === 404) {
+    const err = new Error(`No Untappd member found with username "${username}".`);
+    err.code = 'NOT_FOUND';
+    throw err;
+  }
+  if (res.status === 429) {
+    const err = new Error('Untappd API rate limit reached (100 calls/hr).');
+    err.code = 'RATE_LIMITED';
+    throw err;
+  }
+  if (!res.ok || !u) {
+    const detail = payload?.meta?.error_detail || `HTTP ${res.status}`;
+    const err = new Error(`Untappd API error: ${detail}`);
+    err.code = 'API_ERROR';
+    throw err;
+  }
+
+  const rawCheckin = u.checkins?.items?.[0] || null;
+  let latestCheckin = null;
+  if (rawCheckin && rawCheckin.beer?.beer_name) {
+    latestCheckin = {
+      id: String(rawCheckin.checkin_id || ''),
+      url: rawCheckin.checkin_id
+        ? `https://untappd.com/user/${encodeURIComponent(u.user_name)}/checkin/${rawCheckin.checkin_id}`
+        : buildProfileUrl(u.user_name),
+      beerName: rawCheckin.beer.beer_name || '',
+      beerUrl: '',
+      breweryName: rawCheckin.brewery?.brewery_name || '',
+      venueName: rawCheckin.venue?.venue_name || '',
+      beerLabel: rawCheckin.beer.beer_label || '',
+      rating: rawCheckin.rating_score ? Number(rawCheckin.rating_score) : null,
+      servingStyle: rawCheckin.serving_type || '',
+      createdAt: rawCheckin.created_at || '',
+      summary: `${u.user_name} drank ${rawCheckin.beer.beer_name}`,
+    };
+  }
+
+  return {
+    username: u.user_name,
+    displayName: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.user_name,
+    profileUrl: buildProfileUrl(u.user_name),
+    location: u.location || '',
+    avatar: u.user_avatar_hd || u.user_avatar || '',
+    flair: '',
+    coverPhoto: u.user_cover_photo || '',
+    isPrivate: Boolean(u.is_private),
+    stats: {
+      total: Number(u.stats?.total_checkins || 0),
+      unique: Number(u.stats?.total_beers || 0),
+      badges: Number(u.stats?.total_badges || 0),
+      friends: Number(u.stats?.total_friends || 0),
+    },
+    latestCheckin,
+    discoveredFriends: [],
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
 /**
  * Generates candidate Untappd usernames from a free-text query or profile URL.
  * E.g. "Greg Avola" -> ["gregavola", "greg_avola", "greg.avola", "greg-avola", "gavola"]
