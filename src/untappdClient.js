@@ -367,10 +367,10 @@ export async function fetchUntappdProfileWithToken(usernameInput, accessToken, f
     throw err;
   }
 
-  const rawCheckin = u.checkins?.items?.[0] || null;
-  let latestCheckin = null;
-  if (rawCheckin && rawCheckin.beer?.beer_name) {
-    latestCheckin = {
+  const rawItems = Array.isArray(u.checkins?.items) ? u.checkins.items.slice(0, 5) : [];
+  const recentCheckins = rawItems
+    .filter((item) => item?.beer?.beer_name)
+    .map((rawCheckin) => ({
       id: String(rawCheckin.checkin_id || ''),
       url: rawCheckin.checkin_id
         ? `https://untappd.com/user/${encodeURIComponent(u.user_name)}/checkin/${rawCheckin.checkin_id}`
@@ -383,9 +383,11 @@ export async function fetchUntappdProfileWithToken(usernameInput, accessToken, f
       rating: rawCheckin.rating_score ? Number(rawCheckin.rating_score) : null,
       servingStyle: rawCheckin.serving_type || '',
       createdAt: rawCheckin.created_at || '',
+      toastCount: Number(rawCheckin.toasts?.count || rawCheckin.toasts?.total_count || 0),
+      toastedByMe: Boolean(rawCheckin.toasts?.auth_toast),
       summary: `${u.user_name} drank ${rawCheckin.beer.beer_name}`,
-    };
-  }
+    }));
+  const latestCheckin = recentCheckins[0] || null;
 
   return {
     username: u.user_name,
@@ -403,8 +405,63 @@ export async function fetchUntappdProfileWithToken(usernameInput, accessToken, f
       friends: Number(u.stats?.total_friends || 0),
     },
     latestCheckin,
+    recentCheckins,
     discoveredFriends: [],
     fetchedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Toggles a Cheers (Toast) on an Untappd check-in using the user's OAuth access_token.
+ */
+export async function toastUntappdCheckin(checkinId, accessToken, fetchImpl = fetch) {
+  const id = String(checkinId || '').replace(/[^0-9]/g, '');
+  if (!id) {
+    const err = new Error('Missing or invalid checkin_id.');
+    err.code = 'INVALID_CHECKIN_ID';
+    throw err;
+  }
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    const err = new Error('Sign in with Untappd to Cheers check-ins.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const endpoint = `https://api.untappd.com/v4/checkin/toast/${encodeURIComponent(id)}?access_token=${encodeURIComponent(token)}`;
+  const res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await res.json().catch(() => null);
+
+  if (res.status === 401) {
+    const err = new Error('Untappd session expired. Please sign in again.');
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  if (res.status === 429) {
+    const err = new Error('Untappd API rate limit reached (100 calls/hr).');
+    err.code = 'RATE_LIMITED';
+    throw err;
+  }
+  if (!res.ok || payload?.meta?.code !== 200) {
+    const detail = payload?.meta?.error_detail || `HTTP ${res.status}`;
+    const err = new Error(`Could not Cheers check-in: ${detail}`);
+    err.code = 'API_ERROR';
+    throw err;
+  }
+
+  const resp = payload.response || {};
+  const toasted = resp.like_type ? resp.like_type === 'toast' : Boolean(resp.toasts?.auth_toast ?? true);
+  const toastCount = Number(resp.toasts?.total_count ?? resp.toasts?.count ?? (toasted ? 1 : 0));
+
+  return {
+    ok: true,
+    checkinId: id,
+    toasted,
+    toastCount,
   };
 }
 

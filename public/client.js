@@ -73,6 +73,7 @@ const el = {
   closeFriendActionBtn: document.getElementById('closeFriendActionBtn'),
   friendActionHeader: document.getElementById('friendActionHeader'),
   friendActionStats: document.getElementById('friendActionStats'),
+  friendActionBeers: document.getElementById('friendActionBeers'),
   modalRefreshFriendBtn: document.getElementById('modalRefreshFriendBtn'),
   modalOpenUntappdBtn: document.getElementById('modalOpenUntappdBtn'),
   modalDeleteFriendBtn: document.getElementById('modalDeleteFriendBtn'),
@@ -223,6 +224,197 @@ function clearAuthState() {
   renderAuthUI();
 }
 
+function isSignedIn() {
+  return Boolean(state.auth.token && state.auth.user);
+}
+
+function getFriendRecentBeers(friend) {
+  if (Array.isArray(friend?.recentCheckins) && friend.recentCheckins.length > 0) {
+    return friend.recentCheckins.slice(0, 5);
+  }
+  if (friend?.latestCheckin && friend.latestCheckin.beerName) {
+    return [friend.latestCheckin];
+  }
+  return [];
+}
+
+function renderRecentBeersHtml(friend, { showCheers = false } = {}) {
+  const beers = getFriendRecentBeers(friend);
+  if (beers.length === 0) return '';
+  const profileUrl = friend.profileUrl || `https://untappd.com/user/${encodeURIComponent(friend.username)}`;
+
+  const rows = beers
+    .map((b) => {
+      const toasted = Boolean(b.toastedByMe);
+      const count = Number(b.toastCount || 0);
+      const cheersLabel = toasted ? (count > 0 ? `Cheersed · ${count}` : 'Cheersed') : count > 0 ? `Cheers · ${count}` : 'Cheers';
+      const cheersBtnHtml =
+        showCheers && b.id
+          ? `<button class="cheers-btn ${toasted ? 'cheersed' : ''}" type="button" data-cheers-id="${escapeHtml(b.id)}" data-cheers-user="${escapeHtml(friend.username)}" title="${toasted ? 'Remove Cheers' : 'Send Cheers on Untappd'}">🍻 <span>${escapeHtml(cheersLabel)}</span></button>`
+          : '';
+
+      return `
+        <div class="beer-row">
+          <div class="latest-beer">
+            ${b.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(b.beerLabel)}" alt="" loading="lazy" />` : ''}
+            <div class="beer-copy">
+              <div class="beer-title">
+                <a href="${escapeHtml(b.url || profileUrl)}" target="_blank" rel="noopener noreferrer">
+                  ${escapeHtml(b.beerName)}
+                </a>
+              </div>
+              <div class="beer-sub">
+                ${escapeHtml([b.breweryName, b.venueName ? `@ ${b.venueName}` : '', b.servingStyle].filter(Boolean).join(' · '))}
+              </div>
+            </div>
+          </div>
+          <div class="beer-row-right">
+            ${renderCapRating(b.rating)}
+            ${b.createdAt ? `<span class="checkin-time">${escapeHtml(formatCompactCheckinTime(b.createdAt))}</span>` : ''}
+            ${cheersBtnHtml}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="recent-beers-section">
+      <div class="recent-beers-title">Last ${beers.length} ${beers.length === 1 ? 'Beer' : 'Beers'}</div>
+      <div class="recent-beers-list">${rows}</div>
+    </div>
+  `;
+}
+
+async function handleCheersClick(checkinId, username, btnEl) {
+  if (!isSignedIn()) {
+    showToast('Sign in with Untappd to Cheers check-ins.', 'error');
+    return;
+  }
+  if (!checkinId) return;
+
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await apiJson('/api/toast', {
+      method: 'POST',
+      body: JSON.stringify({ checkin_id: checkinId }),
+    });
+
+    // Update check-in toast state in memory and localStorage
+    for (const f of state.friends) {
+      if (username && f.username.toLowerCase() !== username.toLowerCase()) continue;
+      if (f.latestCheckin && String(f.latestCheckin.id) === String(checkinId)) {
+        f.latestCheckin.toastedByMe = res.toasted;
+        f.latestCheckin.toastCount = res.toastCount;
+      }
+      if (Array.isArray(f.recentCheckins)) {
+        for (const c of f.recentCheckins) {
+          if (String(c.id) === String(checkinId)) {
+            c.toastedByMe = res.toasted;
+            c.toastCount = res.toastCount;
+          }
+        }
+      }
+    }
+
+    if (state.mode === 'serverless') {
+      writeBrowserFriends(state.friends);
+    }
+
+    renderRoster();
+    if (
+      state.selectedFriendUsername &&
+      (!username || state.selectedFriendUsername.toLowerCase() === username.toLowerCase())
+    ) {
+      const selected = state.friends.find(
+        (f) => f.username.toLowerCase() === state.selectedFriendUsername.toLowerCase()
+      );
+      if (selected) renderFriendActionModal(selected);
+    }
+
+    showToast(res.toasted ? 'Cheers sent on Untappd! 🍻' : 'Removed Cheers', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function autoAddMyUntappdFriends({ refreshMissingBeers = false } = {}) {
+  if (!state.myFriends || state.myFriends.length === 0) return;
+
+  const existingByLower = new Map(state.friends.map((f) => [f.username.toLowerCase(), f]));
+  const toFetch = [];
+
+  for (const f of state.myFriends) {
+    if (!f?.username) continue;
+    const existing = existingByLower.get(f.username.toLowerCase());
+    if (!existing) {
+      toFetch.push(f.username);
+    } else if (
+      refreshMissingBeers &&
+      (!Array.isArray(existing.recentCheckins) || existing.recentCheckins.length === 0)
+    ) {
+      toFetch.push(f.username);
+    }
+  }
+
+  if (toFetch.length === 0) return;
+
+  const total = toFetch.length;
+  let completed = 0;
+  let addedCount = 0;
+  const batchSize = 3;
+  // Use OAuth API mode for <= 25 friends to pull all 5 beers + exact Cheersed state immediately;
+  // for larger lists, use 0-quota web URLs during bulk import and upgrade to 5 beers on card click/refresh.
+  const useApiMode = isSignedIn() && total <= 25;
+
+  el.lastSyncedLabel.textContent = `Loading ${total} Untappd friends (0/${total})…`;
+
+  for (let i = 0; i < toFetch.length; i += batchSize) {
+    const chunk = toFetch.slice(i, i + batchSize);
+    await Promise.allSettled(
+      chunk.map(async (uname) => {
+        try {
+          if (state.mode === 'serverless') {
+            const modeParam = useApiMode ? '&mode=api' : '';
+            const data = await apiJson(`/api/lookup?q=${encodeURIComponent(uname)}${modeParam}`);
+            const res = upsertBrowserFriend(data.profile);
+            state.friends = res.friends;
+            addedCount += 1;
+          } else {
+            const data = await apiJson('/api/friends', {
+              method: 'POST',
+              body: JSON.stringify({ query: uname }),
+            });
+            state.friends = data.friends || state.friends;
+            addedCount += 1;
+          }
+        } catch {
+          // Skip individual failed/unreachable profiles without interrupting the rest
+        } finally {
+          completed += 1;
+        }
+      })
+    );
+
+    indexDiscoveredFromProfiles(state.friends);
+    state.lastSyncedAt = new Date().toISOString();
+    renderRoster();
+    el.lastSyncedLabel.textContent =
+      completed < total
+        ? `Loading Untappd friends (${completed}/${total})…`
+        : `Synced ${state.friends.length} Untappd friends`;
+
+    if (i + batchSize < toFetch.length) {
+      await sleep(220);
+    }
+  }
+
+  if (addedCount > 0) {
+    showToast(`Added ${fmtNum(addedCount)} Untappd friends to your taplist!`, 'success');
+  }
+}
+
 function renderAuthUI() {
   const signedIn = Boolean(state.auth.token && state.auth.user);
   el.signInBtn.classList.toggle('hidden', signedIn);
@@ -322,7 +514,7 @@ async function startUntappdSignIn() {
   }
 }
 
-async function syncAuthenticatedFriends({ silent = false } = {}) {
+async function syncAuthenticatedFriends({ silent = false, autoAdd = false } = {}) {
   if (!state.auth.token) return;
   const icon = el.syncMyFriendsBtn?.querySelector('.icon-spin-target');
   icon?.classList.add('spinning');
@@ -365,7 +557,16 @@ async function syncAuthenticatedFriends({ silent = false } = {}) {
     renderAccountModal();
 
     if (!silent) {
-      showToast(`Synced ${fmtNum(collected.length)} Untappd friends for instant search!`, 'success');
+      showToast(
+        autoAdd
+          ? `Found ${fmtNum(collected.length)} Untappd friends — adding them to your taplist…`
+          : `Synced ${fmtNum(collected.length)} Untappd friends!`,
+        'success'
+      );
+    }
+
+    if (autoAdd && collected.length > 0) {
+      await autoAddMyUntappdFriends({ refreshMissingBeers: true });
     }
   } catch (err) {
     showToast(`Friends sync failed: ${err.message}`, 'error');
@@ -410,8 +611,8 @@ async function handleOAuthCallbackIfPresent() {
     user: result.user,
     provider: result.provider,
   });
-  showToast(`Signed in as @${result.user.username}! Syncing friends list…`, 'success');
-  await syncAuthenticatedFriends({ silent: false });
+  showToast(`Signed in as @${result.user.username}! Loading your friends…`, 'success');
+  await syncAuthenticatedFriends({ silent: false, autoAdd: true });
 }
 
 /* ==========================================================================
@@ -691,6 +892,18 @@ function renderFriendActionModal(friend) {
   `;
 
   el.modalOpenUntappdBtn.href = profileUrl;
+
+  // Show friend's last 5 beers with Cheers buttons inside modal when logged in
+  if (el.friendActionBeers) {
+    const beersHtml = isSignedIn() ? renderRecentBeersHtml(friend, { showCheers: true }) : '';
+    if (beersHtml) {
+      el.friendActionBeers.innerHTML = beersHtml;
+      el.friendActionBeers.classList.remove('hidden');
+    } else {
+      el.friendActionBeers.innerHTML = '';
+      el.friendActionBeers.classList.add('hidden');
+    }
+  }
 }
 
 function openFriendActionModal(username) {
@@ -699,6 +912,13 @@ function openFriendActionModal(username) {
   state.selectedFriendUsername = friend.username;
   renderFriendActionModal(friend);
   el.friendActionModal.classList.remove('hidden');
+
+  // When signed in, if this friend has fewer than 5 beers cached (e.g. from 0-quota web scrape),
+  // lazily fetch all 5 beers + exact Cheersed state in the background!
+  const beersCount = Array.isArray(friend.recentCheckins) ? friend.recentCheckins.length : 0;
+  if (isSignedIn() && beersCount < 5 && (friend.stats?.total || 0) > beersCount) {
+    refreshSingleFriend(friend.username, null, { silent: true });
+  }
 }
 
 function closeFriendActionModal() {
@@ -756,29 +976,32 @@ function renderFriendCard(friend, rank) {
   const lastCheckinTooltip = latest?.createdAt
     ? `${latest.beerName ? `${latest.beerName} · ` : ''}${latest.createdAt}`
     : 'No recent public check-in';
-  const latestHtml = latest && latest.beerName
-    ? `
-      <div class="latest-checkin">
-        <div class="latest-beer">
-          ${latest.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(latest.beerLabel)}" alt="" loading="lazy" />` : ''}
-          <div class="beer-copy">
-            <div class="beer-title">
-              <a href="${escapeHtml(latest.url || profileUrl)}" target="_blank" rel="noopener noreferrer">
-                ${escapeHtml(latest.beerName)}
-              </a>
-            </div>
-            <div class="beer-sub">
-              ${escapeHtml([latest.breweryName, latest.venueName ? `@ ${latest.venueName}` : '', latest.servingStyle].filter(Boolean).join(' · '))}
+  const signedIn = isSignedIn();
+  const beersFooterHtml = signedIn
+    ? renderRecentBeersHtml(friend, { showCheers: true })
+    : latest && latest.beerName
+      ? `
+        <div class="latest-checkin">
+          <div class="latest-beer">
+            ${latest.beerLabel ? `<img class="beer-thumb" src="${escapeHtml(latest.beerLabel)}" alt="" loading="lazy" />` : ''}
+            <div class="beer-copy">
+              <div class="beer-title">
+                <a href="${escapeHtml(latest.url || profileUrl)}" target="_blank" rel="noopener noreferrer">
+                  ${escapeHtml(latest.beerName)}
+                </a>
+              </div>
+              <div class="beer-sub">
+                ${escapeHtml([latest.breweryName, latest.venueName ? `@ ${latest.venueName}` : '', latest.servingStyle].filter(Boolean).join(' · '))}
+              </div>
             </div>
           </div>
+          <div class="latest-meta">
+            ${renderCapRating(latest.rating)}
+            ${latest.createdAt ? `<span class="checkin-time">${escapeHtml(formatRelativeTime(latest.createdAt))}</span>` : ''}
+          </div>
         </div>
-        <div class="latest-meta">
-          ${renderCapRating(latest.rating)}
-          ${latest.createdAt ? `<span class="checkin-time">${escapeHtml(formatRelativeTime(latest.createdAt))}</span>` : ''}
-        </div>
-      </div>
-    `
-    : '';
+      `
+      : '';
 
   return `
     <article class="friend-card ${rank === 1 ? 'rank-1' : ''}" data-username="${escapeHtml(friend.username)}" tabindex="0" role="button" aria-label="Options for ${escapeHtml(friend.displayName || friend.username)}">
@@ -839,7 +1062,7 @@ function renderFriendCard(friend, rank) {
           </div>
         </div>
       </div>
-      ${latestHtml}
+      ${beersFooterHtml}
     </article>
   `;
 }
@@ -1168,7 +1391,7 @@ async function addFriendsByQuery(query, { clearInput = true } = {}) {
   }
 }
 
-async function refreshSingleFriend(username, btnEl) {
+async function refreshSingleFriend(username, btnEl, { silent = false } = {}) {
   const svg = btnEl?.querySelector('svg');
   svg?.classList.add('spinning');
   if (btnEl) btnEl.disabled = true;
@@ -1176,7 +1399,8 @@ async function refreshSingleFriend(username, btnEl) {
   try {
     let updatedFriend;
     if (state.mode === 'serverless') {
-      const data = await apiJson(`/api/lookup?q=${encodeURIComponent(username)}`);
+      const modeParam = isSignedIn() ? '&mode=api' : '';
+      const data = await apiJson(`/api/lookup?q=${encodeURIComponent(username)}${modeParam}`);
       const res = upsertBrowserFriend(data.profile);
       state.friends = res.friends;
       updatedFriend = res.saved;
@@ -1199,18 +1423,22 @@ async function refreshSingleFriend(username, btnEl) {
     ) {
       renderFriendActionModal(updatedFriend);
     }
-    const deltaUnique = updatedFriend?.lastDelta?.unique || 0;
-    const deltaTotal = updatedFriend?.lastDelta?.total || 0;
-    showToast(
-      deltaUnique > 0
-        ? `${updatedFriend.displayName} updated (+${deltaUnique} new unique!)`
-        : deltaTotal > 0
-          ? `${updatedFriend.displayName} updated (+${deltaTotal} new check-ins!)`
-          : `${updatedFriend.displayName} is up to date (${fmtNum(updatedFriend.stats?.unique)} unique)`,
-      'success'
-    );
+    if (!silent) {
+      const deltaUnique = updatedFriend?.lastDelta?.unique || 0;
+      const deltaTotal = updatedFriend?.lastDelta?.total || 0;
+      showToast(
+        deltaUnique > 0
+          ? `${updatedFriend.displayName} updated (+${deltaUnique} new unique!)`
+          : deltaTotal > 0
+            ? `${updatedFriend.displayName} updated (+${deltaTotal} new check-ins!)`
+            : `${updatedFriend.displayName} is up to date (${fmtNum(updatedFriend.stats?.unique)} unique)`,
+        'success'
+      );
+    }
   } catch (err) {
-    showToast(`Refresh failed for @${username}: ${err.message}`, 'error');
+    if (!silent) {
+      showToast(`Refresh failed for @${username}: ${err.message}`, 'error');
+    }
   } finally {
     svg?.classList.remove('spinning');
     if (btnEl) btnEl.disabled = false;
@@ -1316,7 +1544,10 @@ el.closeAccountModalBtn.addEventListener('click', closeAccountModal);
 el.accountModal.addEventListener('click', (e) => {
   if (e.target === el.accountModal) closeAccountModal();
 });
-el.syncMyFriendsBtn.addEventListener('click', () => syncAuthenticatedFriends({ silent: false }));
+el.syncMyFriendsBtn.addEventListener('click', async () => {
+  closeAccountModal();
+  await syncAuthenticatedFriends({ silent: false, autoAdd: true });
+});
 el.addSelfBtn.addEventListener('click', async () => {
   if (!state.auth.user?.username) return;
   closeAccountModal();
@@ -1325,6 +1556,7 @@ el.addSelfBtn.addEventListener('click', async () => {
 el.signOutBtn.addEventListener('click', () => {
   clearAuthState();
   closeAccountModal();
+  renderRoster();
   showToast('Signed out of Untappd');
 });
 
@@ -1405,10 +1637,24 @@ el.compactToggleBtn.addEventListener('click', () => {
 });
 
 el.friendsScrollWindow.addEventListener('click', (e) => {
+  const cheersBtn = e.target.closest('[data-cheers-id]');
+  if (cheersBtn) {
+    e.stopPropagation();
+    handleCheersClick(cheersBtn.dataset.cheersId, cheersBtn.dataset.cheersUser, cheersBtn);
+    return;
+  }
   if (e.target.closest('a')) return;
   const card = e.target.closest('.friend-card[data-username]');
   if (card) {
     openFriendActionModal(card.dataset.username);
+  }
+});
+
+el.friendActionBeers?.addEventListener('click', (e) => {
+  const cheersBtn = e.target.closest('[data-cheers-id]');
+  if (cheersBtn) {
+    e.stopPropagation();
+    handleCheersClick(cheersBtn.dataset.cheersId, cheersBtn.dataset.cheersUser, cheersBtn);
   }
 });
 

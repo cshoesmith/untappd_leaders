@@ -198,21 +198,28 @@ export function parseUntappdProfileHtml(html, requestedUsername = '') {
   const isPrivate =
     /this account is private|private account|must be friends with/i.test(html) && !foundStats;
 
-  // Latest check-in from #main-stream
-  let latestCheckin = null;
+  // Recent check-ins (up to 5) from #main-stream
+  const recentCheckins = [];
   const streamIdx = html.indexOf('id="main-stream"');
   if (streamIdx !== -1) {
-    const streamSlice = html.slice(streamIdx, streamIdx + 12000);
-    const firstItemMatch = streamSlice.match(/<div[^>]*class=["'][^"']*\bitem\b[^"']*["'][^>]*data-checkin-id=["'](\d+)["'][^>]*>([\s\S]*?)(?=<div[^>]*class=["'][^"']*\bitem\b[^"']*["'][^>]*data-checkin-id=|$)/i);
-    if (firstItemMatch) {
-      const checkinId = firstItemMatch[1];
-      const itemHtml = firstItemMatch[2];
+    const streamSlice = html.slice(streamIdx, streamIdx + 65000);
+    const itemStarts = [
+      ...streamSlice.matchAll(/<div[^>]*class=["'][^"']*\bitem\b[^"']*["'][^>]*data-checkin-id=["'](\d+)["'][^>]*>/gi),
+    ];
+
+    for (let i = 0; i < itemStarts.length && recentCheckins.length < 5; i++) {
+      const match = itemStarts[i];
+      const checkinId = match[1];
+      const startPos = match.index + match[0].length;
+      const endPos = i + 1 < itemStarts.length ? itemStarts[i + 1].index : streamSlice.length;
+      const itemHtml = streamSlice.slice(startPos, endPos);
 
       const labelImgMatch = itemHtml.match(/<a[^>]*class=["'][^"']*\blabel\b[^"']*["'][^>]*>[\s\S]*?<img[^>]*src=["']([^"']+)["']/i);
       const textMatch = itemHtml.match(/<p[^>]*class=["'][^"']*\btext\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
       const ratingMatch = itemHtml.match(/data-rating=["']([0-9.]+)["']/i);
       const servingMatch = itemHtml.match(/<p[^>]*class=["'][^"']*\bserving\b[^"']*["'][^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i);
       const timeMatch = itemHtml.match(/<a[^>]*class=["'][^"']*\btime\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
+      const cheersCountMatch = itemHtml.match(/<div[^>]*class=["'][^"']*\bcheers\b[^"']*["'][^>]*>[\s\S]*?<span[^>]*class=["'][^"']*\bcount\b[^"']*["'][^>]*>[\s\S]*?<span[^>]*>([\d,]+)<\/span>/i);
 
       let beerName = '';
       let beerUrl = '';
@@ -238,7 +245,9 @@ export function parseUntappdProfileHtml(html, requestedUsername = '') {
         }
       }
 
-      latestCheckin = {
+      if (!beerName) continue;
+
+      recentCheckins.push({
         id: checkinId,
         url: `https://untappd.com/user/${encodeURIComponent(username)}/checkin/${checkinId}`,
         beerName,
@@ -249,10 +258,13 @@ export function parseUntappdProfileHtml(html, requestedUsername = '') {
         rating: ratingMatch ? parseFloat(ratingMatch[1]) : null,
         servingStyle: servingMatch ? stripTags(servingMatch[1]) : '',
         createdAt: timeMatch ? stripTags(timeMatch[1]) : '',
+        toastCount: cheersCountMatch ? parseIntStat(cheersCountMatch[1]) : 0,
+        toastedByMe: false,
         summary: summaryText,
-      };
+      });
     }
   }
+  const latestCheckin = recentCheckins[0] || null;
 
   // Discover friends from tagged friends and toasters on the profile page
   const discoveredMap = new Map();
@@ -307,6 +319,7 @@ export function parseUntappdProfileHtml(html, requestedUsername = '') {
     isPrivate,
     stats,
     latestCheckin,
+    recentCheckins,
     discoveredFriends: [...discoveredMap.values()].slice(0, 24),
     fetchedAt: new Date().toISOString(),
   };

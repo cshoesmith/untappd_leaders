@@ -12,6 +12,7 @@ import {
   fetchUntappdProfileViaApi,
   fetchUntappdProfileWithToken,
   searchUntappdProfilesByWeb,
+  toastUntappdCheckin,
 } from './src/untappdClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -90,7 +91,7 @@ function sleep(ms) {
 export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = {}) {
   const store = new FriendsStore(dataFile);
 
-  async function resolveProfile(input, userToken = '') {
+  async function resolveProfile(input, userToken = '', { preferApi = false } = {}) {
     const creds =
       process.env.UNTAPPD_CLIENT_ID && process.env.UNTAPPD_CLIENT_SECRET
         ? {
@@ -98,6 +99,16 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
             clientSecret: process.env.UNTAPPD_CLIENT_SECRET,
           }
         : null;
+
+    if (preferApi && userToken) {
+      try {
+        return await fetchUntappdProfileWithToken(input, userToken, fetchImpl);
+      } catch (apiErr) {
+        if (apiErr.code !== 'RATE_LIMITED' && apiErr.code !== 'API_ERROR') {
+          throw apiErr;
+        }
+      }
+    }
 
     try {
       let profile = await fetchUntappdProfileByWeb(input, fetchImpl);
@@ -154,6 +165,14 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
         return sendJson(res, 200, page);
       }
 
+      // Toggle Cheers (Toast) on an Untappd check-in
+      if (method === 'POST' && pathname === '/api/toast') {
+        const body = await readJsonBody(req);
+        const token = userToken || String(body.access_token || '').trim();
+        const result = await toastUntappdCheckin(body.checkin_id || body.checkinId, token, fetchImpl);
+        return sendJson(res, 200, result);
+      }
+
       // List all tracked friends
       if (method === 'GET' && pathname === '/api/friends') {
         return sendJson(res, 200, { friends: store.readAll() });
@@ -181,7 +200,8 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       // Live lookup preview via web URL (does not add until user confirms)
       if (method === 'GET' && pathname === '/api/lookup') {
         const q = url.searchParams.get('q') || '';
-        const profile = await resolveProfile(q, userToken);
+        const preferApi = url.searchParams.get('mode') === 'api';
+        const profile = await resolveProfile(q, userToken, { preferApi });
         const alreadyTracked = Boolean(store.findByUsername(profile.username));
         return sendJson(res, 200, { profile, alreadyTracked });
       }
@@ -266,7 +286,7 @@ export function createApp({ dataFile = DEFAULT_DATA_FILE, fetchImpl = fetch } = 
       const refreshMatch = pathname.match(/^\/api\/friends\/([^/]+)\/refresh$/);
       if (method === 'POST' && refreshMatch) {
         const username = normalizeUsername(decodeURIComponent(refreshMatch[1]));
-        const profile = await resolveProfile(username, userToken);
+        const profile = await resolveProfile(username, userToken, { preferApi: Boolean(userToken) });
         const saved = store.upsert(profile);
         return sendJson(res, 200, { friend: saved, friends: store.readAll() });
       }

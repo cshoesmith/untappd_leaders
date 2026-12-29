@@ -12,12 +12,14 @@ import {
   fetchUntappdProfileWithToken,
   generateUsernameCandidates,
   searchUntappdProfilesByWeb,
+  toastUntappdCheckin,
 } from '../src/untappdClient.js';
 import healthHandler from '../api/health.js';
 import lookupHandler from '../api/lookup.js';
 import searchHandler from '../api/search.js';
 import authExchangeHandler from '../api/auth-exchange.js';
 import myFriendsHandler from '../api/my-friends.js';
+import toastHandler from '../api/toast.js';
 
 const SAMPLE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -385,5 +387,26 @@ test('OAuth proxy exchange, friends page, and private profile token helpers work
   const badFriendsRes = makeRes();
   await myFriendsHandler({ method: 'POST', headers: {}, body: {} }, badFriendsRes);
   assert.equal(badFriendsRes.out.statusCode, 401);
+
+  // Toast helper & handler tests
+  const toastMockFetch = async (url, init) => {
+    assert.equal(init.method, 'POST');
+    assert.ok(String(url).includes('/v4/checkin/toast/988496714?access_token=tok_123'));
+    return new Response(
+      JSON.stringify({
+        meta: { code: 200 },
+        response: { like_type: 'toast', toasts: { total_count: 14, auth_toast: true } },
+      }),
+      { status: 200 }
+    );
+  };
+  const toastResult = await toastUntappdCheckin('988496714', 'tok_123', toastMockFetch);
+  assert.equal(toastResult.ok, true);
+  assert.equal(toastResult.toasted, true);
+  assert.equal(toastResult.toastCount, 14);
+
+  const badToastRes = makeRes();
+  await toastHandler({ method: 'POST', headers: {}, body: { checkin_id: '123' } }, badToastRes);
+  assert.equal(badToastRes.out.statusCode, 401);
 });
 
