@@ -1305,7 +1305,19 @@ body {
 }
 
 .stat-num-time {
-  font-size: 0.85rem;
+  font-size: 0.94rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.beer-glass-icon {
+  width: 14px;
+  height: 17px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .stat-box-active .stat-num {
@@ -1509,7 +1521,7 @@ body {
 }
 
 .checkin-time {
-  font-size: 0.74rem;
+  font-size: 0.81rem;
   color: var(--untappd-muted);
 }
 
@@ -1686,7 +1698,13 @@ body {
 }
 
 .friends-scroll-window.view-compact .stat-num-time {
-  font-size: 0.78rem;
+  font-size: 0.86rem;
+  gap: 4px;
+}
+
+.friends-scroll-window.view-compact .beer-glass-icon {
+  width: 12px;
+  height: 15px;
 }
 
 /* Empty State */
@@ -2427,7 +2445,13 @@ body {
   }
 
   .stat-num-time {
-    font-size: 0.65rem;
+    font-size: 0.73rem;
+    gap: 3px;
+  }
+
+  .beer-glass-icon {
+    width: 11px;
+    height: 14px;
   }
 
   .stat-lbl {
@@ -2494,7 +2518,7 @@ body {
 
   .cap-score,
   .checkin-time {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
   }
 
   .beer-row {
@@ -2553,7 +2577,13 @@ body {
   }
 
   .friends-scroll-window.view-compact .stat-num-time {
-    font-size: 0.62rem;
+    font-size: 0.70rem;
+    gap: 2px;
+  }
+
+  .friends-scroll-window.view-compact .beer-glass-icon {
+    width: 10px;
+    height: 12px;
   }
 
   /* Mobile Modal & Search Results */

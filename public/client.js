@@ -148,6 +148,41 @@ function getCheckinTimestamp(friend) {
   return Number.isNaN(ts) ? 0 : ts;
 }
 
+function getBeerGlassLevel(dateStr) {
+  if (!dateStr) return 'empty';
+  const ts = Date.parse(dateStr);
+  if (Number.isNaN(ts)) return 'empty';
+  const diffMin = Math.max(0, (Date.now() - ts) / 60000);
+  if (diffMin <= 10) return 'full';
+  if (diffMin <= 60) return 'half';
+  if (diffMin <= 240) return 'quarter';
+  return 'empty';
+}
+
+function renderBeerGlassIcon(dateStr) {
+  const level = getBeerGlassLevel(dateStr);
+  let fillSvg = '';
+  if (level === 'full') {
+    fillSvg = `
+      <polygon points="4.15,6.5 13.85,6.5 12.4,18.4 5.6,18.4" fill="#FFC000" />
+      <polygon points="3.8,3.6 14.2,3.6 13.84,6.6 4.16,6.6" fill="#FFF7DC" />
+    `;
+  } else if (level === 'half') {
+    fillSvg = `
+      <polygon points="4.71,11.1 13.29,11.1 12.4,18.4 5.6,18.4" fill="#FFC000" />
+      <polygon points="4.55,9.8 13.45,9.8 13.28,11.2 4.72,11.2" fill="#FFF7DC" />
+    `;
+  } else if (level === 'quarter') {
+    fillSvg = `
+      <polygon points="5.12,14.5 12.88,14.5 12.4,18.4 5.6,18.4" fill="#FFC000" />
+      <polygon points="5.02,13.6 12.98,13.6 12.86,14.6 5.14,14.6" fill="#FFF7DC" />
+    `;
+  }
+
+  const stroke = level === 'empty' ? 'rgba(185, 174, 156, 0.52)' : 'rgba(250, 246, 238, 0.85)';
+  return `<svg class="beer-glass-icon beer-glass-${level}" viewBox="0 0 18 22" fill="none" aria-hidden="true">${fillSvg}<path d="M2.6 2.5 H15.4 L13.4 18.7 C13.3 19.3 12.8 19.7 12.2 19.7 H5.8 C5.2 19.7 4.7 19.3 4.6 18.7 L2.6 2.5 Z" stroke="${stroke}" stroke-width="1.45" stroke-linejoin="round" /><path d="M5.1 5.2 L6.1 16.6" stroke="rgba(255, 255, 255, 0.22)" stroke-width="1" stroke-linecap="round" /></svg>`;
+}
+
 function renderCapRating(rating) {
   if (rating == null || Number.isNaN(rating)) return '';
   let pips = '';
@@ -1107,7 +1142,7 @@ function renderFriendActionModal(friend) {
       <span class="stat-lbl">Badges</span>
     </div>
     <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(modalLastTitle)}">
-      <span class="stat-num stat-num-time">${escapeHtml(modalLastShort)}</span>
+      <span class="stat-num stat-num-time">${renderBeerGlassIcon(friend.latestCheckin?.createdAt)}<span>${escapeHtml(modalLastShort)}</span></span>
       <span class="stat-lbl">Last Beer</span>
     </div>
   `;
@@ -1276,7 +1311,7 @@ function renderFriendCard(friend, rank) {
               <span class="stat-lbl">Badges</span>
             </div>
             <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(lastCheckinTooltip)}">
-              <span class="stat-num stat-num-time">${escapeHtml(lastCheckinShort)}</span>
+              <span class="stat-num stat-num-time">${renderBeerGlassIcon(latest?.createdAt)}<span>${escapeHtml(lastCheckinShort)}</span></span>
               <span class="stat-lbl">Last Beer</span>
             </div>
           </div>
