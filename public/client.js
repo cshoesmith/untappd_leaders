@@ -248,10 +248,16 @@ function renderRecentBeersHtml(friend, { showCheers = false, maxCount = 5, showH
     .map((b) => {
       const toasted = Boolean(b.toastedByMe);
       const count = Number(b.toastCount || 0);
-      const cheersLabel = toasted ? (count > 0 ? `Cheersed · ${count}` : 'Cheersed') : count > 0 ? `Cheers · ${count}` : 'Cheers';
+      const cheersTooltip = toasted
+        ? count > 0
+          ? `Remove Cheers (${count})`
+          : 'Remove Cheers'
+        : count > 0
+          ? `Send Cheers on Untappd (${count})`
+          : 'Send Cheers on Untappd';
       const cheersBtnHtml =
         showCheers && b.id
-          ? `<button class="cheers-btn ${toasted ? 'cheersed' : ''}" type="button" data-cheers-id="${escapeHtml(b.id)}" data-cheers-user="${escapeHtml(friend.username)}" title="${toasted ? 'Remove Cheers' : 'Send Cheers on Untappd'}">🍻 <span>${escapeHtml(cheersLabel)}</span></button>`
+          ? `<button class="cheers-btn ${toasted ? 'cheersed' : ''}" type="button" data-cheers-id="${escapeHtml(b.id)}" data-cheers-user="${escapeHtml(friend.username)}" title="${escapeHtml(cheersTooltip)}">🍻 <span>Cheers</span></button>`
           : '';
 
       return `
