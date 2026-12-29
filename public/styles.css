@@ -1081,7 +1081,7 @@ body {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: auto minmax(185px, 1fr) minmax(370px, 1.65fr);
+  grid-template-columns: auto minmax(185px, 1fr) minmax(310px, 1.4fr);
   align-items: center;
   gap: 16px;
 }
@@ -1245,10 +1245,10 @@ body {
   color: var(--untappd-muted);
 }
 
-/* Signature Untappd 5-Stat Strip */
+/* Signature Untappd 4-Stat Strip */
 .stats-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -2362,10 +2362,10 @@ body {
     height: 13px;
   }
 
-  /* Single-row 5-column stats bar on mobile */
+  /* Single-row 4-column stats bar on mobile */
   .stats-strip {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
   }
 
   .stat-box {

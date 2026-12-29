@@ -10,6 +10,7 @@ const AUTH_TOKEN_KEY = 'untappd_oauth_token_v1';
 const AUTH_USER_KEY = 'untappd_oauth_user_v1';
 const AUTH_PROVIDER_KEY = 'untappd_oauth_provider_v1';
 const MY_FRIENDS_KEY = 'untappd_my_friends_v1';
+const SELF_AUTOADDED_KEY = 'untappd_self_autoadded_v1';
 const VIEW_MODE_KEY = 'untappd_view_mode_v1';
 
 const OAUTH_PROXIES = [
@@ -228,6 +229,7 @@ function clearAuthState() {
     localStorage.removeItem(AUTH_USER_KEY);
     localStorage.removeItem(AUTH_PROVIDER_KEY);
     localStorage.removeItem(MY_FRIENDS_KEY);
+    localStorage.removeItem(SELF_AUTOADDED_KEY);
   } catch {
     // Ignore
   }
@@ -504,6 +506,61 @@ async function handleCommentSubmit(e) {
   }
 }
 
+async function ensureLoggedInUserTracked({ force = false, silent = false } = {}) {
+  if (!isSignedIn()) return false;
+  const username = state.auth.user?.username;
+  if (!username) return false;
+
+  const lower = username.toLowerCase();
+  const alreadyTracked = state.friends.some((f) => f.username.toLowerCase() === lower);
+  if (alreadyTracked) {
+    try {
+      localStorage.setItem(SELF_AUTOADDED_KEY, lower);
+    } catch {
+      // Ignore
+    }
+    return false;
+  }
+
+  if (!force) {
+    try {
+      if (localStorage.getItem(SELF_AUTOADDED_KEY) === lower) {
+        return false;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  try {
+    if (state.mode === 'serverless') {
+      const data = await apiJson(`/api/lookup?q=${encodeURIComponent(username)}&mode=api`);
+      const res = upsertBrowserFriend(data.profile);
+      state.friends = res.friends;
+    } else {
+      const data = await apiJson('/api/friends', {
+        method: 'POST',
+        body: JSON.stringify({ query: username }),
+      });
+      state.friends = data.friends || state.friends;
+    }
+    try {
+      localStorage.setItem(SELF_AUTOADDED_KEY, lower);
+    } catch {
+      // Ignore
+    }
+    indexDiscoveredFromProfiles(state.friends);
+    state.lastSyncedAt = new Date().toISOString();
+    renderRoster();
+    if (!silent) {
+      showToast(`Added @${username} to your taplist!`, 'success');
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function autoAddMyUntappdFriends({ refreshMissingBeers = false } = {}) {
   if (!state.myFriends || state.myFriends.length === 0) return;
 
@@ -730,8 +787,11 @@ async function syncAuthenticatedFriends({ silent = false, autoAdd = false } = {}
       );
     }
 
-    if (autoAdd && collected.length > 0) {
-      await autoAddMyUntappdFriends({ refreshMissingBeers: true });
+    if (autoAdd) {
+      await ensureLoggedInUserTracked({ force: true, silent: true });
+      if (collected.length > 0) {
+        await autoAddMyUntappdFriends({ refreshMissingBeers: true });
+      }
     }
   } catch (err) {
     showToast(`Friends sync failed: ${err.message}`, 'error');
@@ -1046,10 +1106,6 @@ function renderFriendActionModal(friend) {
       <span class="stat-num">${fmtNum(friend.stats?.badges)}</span>
       <span class="stat-lbl">Badges</span>
     </div>
-    <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
-      <span class="stat-num">${fmtNum(friend.stats?.friends)}</span>
-      <span class="stat-lbl">Friends</span>
-    </div>
     <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(modalLastTitle)}">
       <span class="stat-num stat-num-time">${escapeHtml(modalLastShort)}</span>
       <span class="stat-lbl">Last Beer</span>
@@ -1099,7 +1155,6 @@ function computeRankedFriends() {
   const sorted = [...state.friends].sort((a, b) => {
     if (state.sortBy === 'total') return (b.stats?.total || 0) - (a.stats?.total || 0);
     if (state.sortBy === 'badges') return (b.stats?.badges || 0) - (a.stats?.badges || 0);
-    if (state.sortBy === 'friends') return (b.stats?.friends || 0) - (a.stats?.friends || 0);
     if (state.sortBy === 'last') return getCheckinTimestamp(b) - getCheckinTimestamp(a);
     return (b.stats?.unique || 0) - (a.stats?.unique || 0);
   });
@@ -1127,7 +1182,6 @@ function renderFriendCard(friend, rank) {
   const total = friend.stats?.total || 0;
   const unique = friend.stats?.unique || 0;
   const badges = friend.stats?.badges || 0;
-  const friendCount = friend.stats?.friends || 0;
   const uniquePct = total > 0 ? Math.min(100, Math.round((unique / total) * 100)) : 0;
   const deltaUnique = friend.lastDelta?.unique || 0;
   const deltaTotal = friend.lastDelta?.total || 0;
@@ -1220,10 +1274,6 @@ function renderFriendCard(friend, rank) {
             <div class="stat-box ${state.sortBy === 'badges' ? 'stat-box-active' : ''}">
               <span class="stat-num">${fmtNum(badges)}</span>
               <span class="stat-lbl">Badges</span>
-            </div>
-            <div class="stat-box ${state.sortBy === 'friends' ? 'stat-box-active' : ''}">
-              <span class="stat-num">${fmtNum(friendCount)}</span>
-              <span class="stat-lbl">Friends</span>
             </div>
             <div class="stat-box ${state.sortBy === 'last' ? 'stat-box-active' : ''}" title="${escapeHtml(lastCheckinTooltip)}">
               <span class="stat-num stat-num-time">${escapeHtml(lastCheckinShort)}</span>
@@ -1930,6 +1980,7 @@ async function init() {
   }
 
   await handleOAuthCallbackIfPresent();
+  await ensureLoggedInUserTracked({ force: false, silent: true });
 }
 
 init();
