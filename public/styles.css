@@ -991,7 +991,30 @@ body {
   position: relative;
 }
 
+.untappd-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.untappd-watermark img {
+  width: clamp(220px, 46%, 430px);
+  max-width: 82%;
+  height: auto;
+  opacity: 0.16;
+  filter: brightness(1.45) contrast(1.05);
+}
+
 .friends-scroll-window {
+  position: relative;
+  z-index: 1;
   height: clamp(500px, calc(100vh - 220px), 780px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -1048,7 +1071,7 @@ body {
   overflow: hidden;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(135deg, rgba(38, 33, 28, 0.95) 0%, rgba(27, 23, 19, 0.98) 100%);
+  background: linear-gradient(135deg, rgba(38, 33, 28, 0.78) 0%, rgba(27, 23, 19, 0.84) 100%);
   padding: 16px 18px;
   cursor: pointer;
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
@@ -1062,7 +1085,7 @@ body {
 
 .friend-card.rank-1 {
   border-color: rgba(255, 192, 0, 0.42);
-  background: linear-gradient(135deg, rgba(255, 192, 0, 0.1) 0%, rgba(34, 29, 24, 0.97) 48%, rgba(25, 21, 18, 0.99) 100%);
+  background: linear-gradient(135deg, rgba(255, 192, 0, 0.1) 0%, rgba(34, 29, 24, 0.82) 48%, rgba(25, 21, 18, 0.86) 100%);
 }
 
 .friend-cover-bg {
@@ -2008,6 +2031,32 @@ body {
   padding: 12px 24px 28px;
   font-size: 0.78rem;
   color: var(--untappd-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.footer-pbu {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.58;
+  filter: brightness(1.25);
+  transition: opacity 0.18s ease;
+}
+
+.footer-pbu:hover {
+  opacity: 0.92;
+}
+
+.footer-pbu img {
+  height: 22px;
+  width: auto;
+  display: block;
 }
 
 .site-footer code {

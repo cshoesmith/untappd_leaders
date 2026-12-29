@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css?v=21" />
+  <link rel="stylesheet" href="/styles.css?v=22" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -124,6 +124,9 @@
 
       <!-- The Dedicated Scrolling Viewport -->
       <div class="scroll-viewport-shell">
+        <div class="untappd-watermark" aria-hidden="true">
+          <img src="/pbu_80_grey.png" alt="" />
+        </div>
         <div class="scroll-fade scroll-fade-top" aria-hidden="true"></div>
         <div id="friendsScrollWindow" class="friends-scroll-window" tabindex="0">
           <!-- Populated dynamically by app.js -->
@@ -134,6 +137,9 @@
   </main>
 
   <footer class="site-footer">
+    <a class="footer-pbu" href="https://untappd.com" target="_blank" rel="noopener noreferrer" aria-label="Powered by Untappd">
+      <img src="/pbu_80_grey.png" alt="Powered by Untappd" />
+    </a>
     <p>
       Unofficial companion tracker powered by public <code>untappd.com/user/</code> profile pages.
       Drink responsibly.
@@ -300,6 +306,6 @@
   <!-- Toast Notification Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/client.js?v=21"></script>
+  <script type="module" src="/client.js?v=22"></script>
 </body>
 </html>
